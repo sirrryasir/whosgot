@@ -1,0 +1,5 @@
+---
+source: crates/devports/tests/cli.rs
+expression: all.stderr
+---
+16 listeners. 1 stale. 5 reachable beyond this machine (!).

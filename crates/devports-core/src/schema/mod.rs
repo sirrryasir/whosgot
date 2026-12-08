@@ -674,7 +674,8 @@ impl ListenerDoc {
 }
 
 fn reason(r: &StaleReason) -> ReasonDoc {
-    let fmt = |d: &Duration| humantime::format_duration(*d).to_string();
+    let fmt =
+        |d: &Duration| humantime::format_duration(Duration::from_secs(d.as_secs())).to_string();
     let (code, detail) = match r {
         StaleReason::NoConnectionsFor(d) => ("no-connections", Some(fmt(d))),
         StaleReason::NoCpuFor(d) => ("no-cpu", Some(fmt(d))),
@@ -778,6 +779,31 @@ pub struct FindFreeDoc {
     pub ports: Vec<u16>,
     pub range: RangeDoc,
     pub lease: Option<FindFreeLease>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseEntryDoc {
+    pub port: u16,
+    pub holder: String,
+    pub label: Option<String>,
+    pub expires_at: String,
+}
+
+/// `devports leases --json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeasesDoc {
+    #[serde(flatten)]
+    pub header: Header,
+    pub leases: Vec<LeaseEntryDoc>,
+}
+
+/// `devports leases release <port> --json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeaseReleaseDoc {
+    #[serde(flatten)]
+    pub header: Header,
+    pub port: u16,
+    pub released: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -973,6 +999,8 @@ struct AllDocs {
     snapshot: SnapshotDoc,
     who: WhoDoc,
     find_free: FindFreeDoc,
+    leases: LeasesDoc,
+    lease_release: LeaseReleaseDoc,
     stop: StopDoc,
     wait: WaitDoc,
     doctor: DoctorDoc,

@@ -1,0 +1,7 @@
+---
+source: crates/devports/tests/cli.rs
+expression: clean(&h.stdout)
+---
+Port 5433: PostgreSQL 16 (container) by Docker Compose.
+Stops container shop-db-1 (postgres:16) through Docker, timeout 10s.
+Stopped. Port 5433 is free.

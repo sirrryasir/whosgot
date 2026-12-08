@@ -1,0 +1,5 @@
+---
+source: crates/devports/tests/cli.rs
+expression: o.stderr
+---
+11 listeners. 5 hidden (use --all). 1 stale. 5 reachable beyond this machine (!).

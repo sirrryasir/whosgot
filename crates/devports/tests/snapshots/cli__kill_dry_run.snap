@@ -1,0 +1,14 @@
+---
+source: crates/devports/tests/cli.rs
+expression: o.stdout
+---
+Port 3210: Next.js 16, project shop-web, started 1h 16m ago by Claude Code (session ended).
+This signals 1 process:
+  47001  node node_modules/.bin/next dev -p 3210   holds port 3210
+SIGTERM now, SIGKILL after 5s for any that remain.
+Port 3212: Next.js 16, project shop-web, started 1h 16m ago by Claude Code.
+This signals 3 processes:
+  48790  npm run dev
+  48801  node node_modules/.bin/next dev -p 3212
+  48811  node node_modules/.bin/next dev -p 3212   holds port 3212
+SIGTERM now, SIGKILL after 5s for any that remain.

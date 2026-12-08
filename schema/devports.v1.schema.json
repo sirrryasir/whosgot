@@ -652,6 +652,99 @@
       ],
       "type": "object"
     },
+    "LeaseEntryDoc": {
+      "properties": {
+        "expires_at": {
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expires_at",
+        "holder",
+        "label",
+        "port"
+      ],
+      "type": "object"
+    },
+    "LeaseReleaseDoc": {
+      "description": "`devports leases release <port> --json`.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "released": {
+          "type": "boolean"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "port",
+        "released",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "LeasesDoc": {
+      "description": "`devports leases --json`.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "leases": {
+          "items": {
+            "$ref": "#/$defs/LeaseEntryDoc"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "leases",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
     "ListenerDoc": {
       "properties": {
         "activity": {
@@ -2110,6 +2203,12 @@
     "find_free": {
       "$ref": "#/$defs/FindFreeDoc"
     },
+    "lease_release": {
+      "$ref": "#/$defs/LeaseReleaseDoc"
+    },
+    "leases": {
+      "$ref": "#/$defs/LeasesDoc"
+    },
     "snapshot": {
       "$ref": "#/$defs/SnapshotDoc"
     },
@@ -2131,6 +2230,8 @@
     "doctor",
     "error",
     "find_free",
+    "lease_release",
+    "leases",
     "snapshot",
     "stop",
     "wait",

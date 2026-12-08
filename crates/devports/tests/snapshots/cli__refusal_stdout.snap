@@ -1,0 +1,6 @@
+---
+source: crates/devports/tests/cli.rs
+expression: o.stdout
+---
+Port 41055: claude, started 1h 16m ago by Claude Code.
+Refused (boundary): claude (pid 48102) is a shell, terminal, editor, agent or service manager. Stopping it closes everything it runs.

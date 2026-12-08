@@ -17,6 +17,8 @@ pub struct FreePortRequest {
     pub near: Option<u16>,
     pub count: usize,
     pub contiguous: bool,
+    /// Start the search at a random port in the range and wrap around, instead of the lowest.
+    pub random: bool,
     /// `None`: free on both TCP and UDP.
     pub proto: Option<Protocol>,
     /// Never offered. The engine adds the config `avoid` list and leased ports.
@@ -34,6 +36,7 @@ impl Default for FreePortRequest {
             near: None,
             count: 1,
             contiguous: false,
+            random: false,
             proto: None,
             avoid: Vec::new(),
             reserve: None,
@@ -75,9 +78,16 @@ pub fn find_free(
             && protos.iter().all(|p| can_bind(*p, port))
     };
     let count = req.count.max(1);
-    let start = req.near.map_or(from, |n| n.max(from));
+    let start = match req.near {
+        Some(n) => n.max(from),
+        None if req.random && !req.contiguous => random_in(from, to),
+        None => from,
+    };
     let mut out: Vec<u16> = Vec::new();
-    for port in start..=to {
+    // A random start wraps around so every port in the range is still tried once.
+    let wrap = req.random && req.near.is_none() && !req.contiguous;
+    let order = (start..=to).chain(if wrap { from..start } else { 1..1 });
+    for port in order {
         if free(port) {
             out.push(port);
             if out.len() == count {
@@ -88,4 +98,13 @@ pub fn find_free(
         }
     }
     Err(PortError::NoFreePort { from, to })
+}
+
+/// A port in `from..=to` from the standard library's randomly seeded hasher (no rng crate).
+fn random_in(from: u16, to: u16) -> u16 {
+    use std::hash::{BuildHasher, Hasher};
+    let r = std::collections::hash_map::RandomState::new()
+        .build_hasher()
+        .finish();
+    from + (r % (u64::from(to - from) + 1)) as u16
 }

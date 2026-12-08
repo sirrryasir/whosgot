@@ -1,0 +1,5 @@
+---
+source: crates/devports/tests/cli.rs
+expression: o.stderr
+---
+devports: port 41055: refused by safety rule boundary.

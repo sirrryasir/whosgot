@@ -1,0 +1,6 @@
+---
+source: crates/devports/tests/cli.rs
+expression: o.stdout
+---
+PORT   PROJECT    APP          ORIGIN          UP       IDLE      REASON
+3210   shop-web   Next.js 16   claude-code †   1h 16m   12h 16m   no connections for 12h 16m; starter session ended

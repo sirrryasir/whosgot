@@ -66,6 +66,15 @@ pub struct ContainerSource {
 }
 
 impl ContainerSource {
+    /// A source with no usable endpoint and the given discovery failures (seam tests).
+    pub fn with_failures(failures: Vec<Failure>) -> Self {
+        ContainerSource {
+            rt: None,
+            endpoints: Vec::new(),
+            failures,
+        }
+    }
+
     pub fn discover(cfg: &ContainerConfig, deadline: Duration) -> Self {
         Self::discover_with_env(cfg, deadline, &Env::from_process())
     }

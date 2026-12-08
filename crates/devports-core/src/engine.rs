@@ -249,11 +249,18 @@ impl Engine {
     pub fn refresh(&mut self, depth: Depth) -> Result<(Arc<Snapshot>, SnapshotDelta), ProbeError> {
         let mut want = Want::all();
         want.containers = self.config.containers.enabled;
-        let mut raw = self.probe.observe(&want)?;
-        if depth == Depth::Full {
-            want.process_details = detail_keys(&raw);
-            raw = self.probe.observe(&want)?;
-        }
+        let raw = if depth == Depth::Full {
+            // The first pass only finds the holders; its result is replaced by the second,
+            // so it does not ask the container engines (a slow engine would cost its cap twice).
+            let first = Want {
+                containers: false,
+                ..want.clone()
+            };
+            want.process_details = detail_keys(&self.probe.observe(&first)?);
+            self.probe.observe(&want)?
+        } else {
+            self.probe.observe(&want)?
+        };
 
         let mut diags = Vec::new();
         if !self.ledger_open {
@@ -383,6 +390,34 @@ impl Engine {
             to: req.to,
         }))?;
         Ok(FreePorts { ports, lease })
+    }
+
+    /// Unexpired leases, by port. Expired ones are dropped from the file.
+    pub fn leases(&self) -> Result<Leases, PortError> {
+        let now = self.clock.now();
+        self.update_leases(|l| {
+            let n = l.len();
+            l.retain(|_, x| x.expires_at > now);
+            l.len() != n
+        })
+    }
+
+    /// Removes the lease on `port`; false if there was none.
+    pub fn release_lease(&self, port: u16) -> Result<bool, PortError> {
+        let mut had = false;
+        self.update_leases(|l| {
+            had = l.remove(&port).is_some();
+            had
+        })?;
+        Ok(had)
+    }
+
+    fn update_leases(&self, f: impl FnOnce(&mut Leases) -> bool) -> Result<Leases, PortError> {
+        match &self.state_dir {
+            Some(dir) => ledger::locked_update(&dir.join("leases.json"), f)
+                .map_err(|e| PortError::Leases(e.to_string())),
+            None => Ok(Leases::new()),
+        }
     }
 
     /// Poll until every port listens (or, with `free`, none does), the timeout passes, the

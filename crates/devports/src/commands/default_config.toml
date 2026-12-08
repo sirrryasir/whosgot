@@ -1,0 +1,49 @@
+[general]
+refresh = "2s"
+default_view = "flat"
+show_hidden = false
+show_udp = "project"
+redact = true
+confirm = true
+
+[stale]
+idle_after = "30m"
+stale_after = "8h"
+cpu_floor_percent = 0.5
+never_stale = []
+
+[stop]
+grace = "5s"
+container_grace = "10s"
+signal = "TERM"
+tree = "auto"
+wait_free = "2s"
+many_threshold = 10
+
+[protect]
+processes = []
+filters = []
+
+[exposure]
+trusted_interfaces = []
+trusted_networks = []
+warn_on = "lan"
+
+[find_free]
+range = "3000-9999"
+avoid = []
+lease = "2m"
+
+[containers]
+enabled = true
+timeout = "250ms"
+endpoints = []
+
+[mcp]
+allow_stop = "mine"
+read_only = false
+max_stops_per_minute = 10
+sample_interval = "30s"
+
+[log]
+level = "warn"
