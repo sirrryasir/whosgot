@@ -1,0 +1,245 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "shared",
+    "user": null,
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 3,
+    "shown": 2,
+    "hidden": 1,
+    "stale": 0,
+    "exposed": 0,
+    "restricted": 3
+  },
+  "listeners": [
+    {
+      "id": "tcp:3000:3100:3100",
+      "protocol": "tcp",
+      "port": 3000,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3000",
+      "category": "unknown",
+      "hidden_by_default": false,
+      "uptime_secs": 3600,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 3100,
+        "started_at": "2026-12-08T10:00:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": null,
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          3100
+        ],
+        "restricted": {
+          "is_restricted": true,
+          "missing": [
+            "cwd",
+            "cmdline",
+            "env-markers"
+          ],
+          "cause": "sandbox"
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T11:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:4000:u:1001",
+      "protocol": "tcp",
+      "port": 4000,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:4000",
+      "category": "unknown",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "1001",
+        "user": null
+      },
+      "process": null,
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T11:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:8080:u:0",
+      "protocol": "tcp",
+      "port": 8080,
+      "source": "os",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:8080",
+      "category": "system",
+      "hidden_by_default": true,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": null
+      },
+      "process": null,
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": true,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T11:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

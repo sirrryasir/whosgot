@@ -1,0 +1,266 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "laptop",
+    "user": null,
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 2,
+    "shown": 2,
+    "hidden": 0,
+    "stale": 1,
+    "exposed": 0,
+    "restricted": 0
+  },
+  "listeners": [
+    {
+      "id": "tcp:3210:8100:8100",
+      "protocol": "tcp",
+      "port": 3210,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3210",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 187200,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 8100,
+        "started_at": "2026-12-06T09:00:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "/home/dev/Dev/shop/web/node_modules/.bin/next",
+          "dev",
+          "-p",
+          "3210"
+        ],
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          8100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "nextjs",
+        "name": "Next.js",
+        "version": null,
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "argv: next dev"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "agent",
+        "id": "claude-code",
+        "name": "Claude Code",
+        "via": [
+          "systemd"
+        ],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "env",
+            "detail": "CLAUDECODE"
+          },
+          {
+            "type": "env",
+            "detail": "CLAUDE_CODE_ENTRYPOINT"
+          }
+        ],
+        "session": {
+          "root_pid": 8100,
+          "root_started_at": "2026-12-06T09:00:00Z",
+          "alive": false
+        },
+        "orphaned": true,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T13:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": [
+          {
+            "code": "orphaned",
+            "detail": null
+          }
+        ]
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3400:8200:8200",
+      "protocol": "tcp",
+      "port": 3400,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3400",
+      "category": "unknown",
+      "hidden_by_default": false,
+      "uptime_secs": 100800,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 8200,
+        "started_at": "2026-12-07T09:00:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "server.js"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop/.worktrees/feature-x",
+        "cwd_deleted": true,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          8200
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-01T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T13:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "stale",
+        "idle_secs": 0,
+        "confidence": "high",
+        "reasons": [
+          {
+            "code": "cwd-deleted",
+            "detail": null
+          }
+        ]
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

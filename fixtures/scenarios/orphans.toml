@@ -1,0 +1,59 @@
+# Servers left behind: a dev server an agent started and then exited (reparented to init,
+# still carrying CLAUDECODE), and one whose worktree directory was deleted.
+[[snapshot]]
+at = "2026-12-08T13:00:00Z"
+
+[snapshot.host]
+hostname = "laptop"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3210"
+state = "listen"
+uid = 1000
+holders = [8100]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3400"
+state = "listen"
+uid = 1000
+holders = [8200]
+
+[[snapshot.process]]
+pid = 1
+ppid = 0
+start_raw = 1
+started_at = "2026-12-01T08:00:00Z"
+name = "systemd"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 8100
+ppid = 1
+start_raw = 8100
+started_at = "2026-12-06T09:00:00Z"
+name = "node"
+cmdline = ["node", "/home/dev/Dev/shop/web/node_modules/.bin/next", "dev", "-p", "3210"]
+uid = 1000
+env_markers = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]
+
+[[snapshot.process]]
+pid = 8200
+ppid = 1
+start_raw = 8200
+started_at = "2026-12-07T09:00:00Z"
+name = "node"
+cmdline = ["node", "server.js"]
+cwd = "/home/dev/Dev/shop/.worktrees/feature-x"
+cwd_deleted = true
+uid = 1000

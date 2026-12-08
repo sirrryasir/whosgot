@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "testbed", "xtask"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+repository = "https://github.com/devports/devports"
+
+[workspace.dependencies]
+devports-core = { path = "crates/devports-core" }
+humantime = "2"
+humantime-serde = "1.1"
+directories = "6"
+serde_ignored = "0.1"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+serde_json = "1"
+tempfile = "3"
+proptest = "1"
+toml = "1"
+bollard = "0.22"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time"] }
+schemars = "1"
+jsonschema = { version = "0.65", default-features = false }
+insta = { version = "1", features = ["json", "redactions"] }

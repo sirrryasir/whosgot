@@ -1,0 +1,544 @@
+# Framework rules (spec 3.8). Matching is described in crates/devports-core/src/rules.rs.
+
+[[rule]]
+id = "nextjs"
+name = "Next.js"
+kind = "web-dev-server"
+match = { title_prefix = ["next-server"], argv = [["next", "dev"], ["next", "start"]], path_contains = ["next/dist/bin/next"] }
+version_from = "title|dep:next"
+
+[[rule]]
+id = "vite"
+name = "Vite"
+kind = "web-dev-server"
+match = { argv = [["vite"]], path_contains = ["vite/bin/vite.js"] }
+version_from = "dep:vite"
+
+[[rule]]
+id = "astro"
+name = "Astro"
+kind = "web-dev-server"
+match = { argv = [["astro", "dev"], ["astro", "preview"]] }
+version_from = "dep:astro"
+
+[[rule]]
+id = "nuxt"
+name = "Nuxt"
+kind = "web-dev-server"
+match = { argv = [["nuxt", "dev"], ["nuxi", "dev"]] }
+version_from = "dep:nuxt"
+
+[[rule]]
+id = "sveltekit"
+name = "SvelteKit"
+kind = "web-dev-server"
+match = { argv = [["vite"]], path_contains = ["vite/bin/vite.js"] }
+require_dep = ["@sveltejs/kit"]
+version_from = "dep:@sveltejs/kit"
+
+[[rule]]
+id = "remix"
+name = "Remix"
+kind = "web-dev-server"
+match = { argv = [["remix", "dev"], ["remix", "vite:dev"]] }
+version_from = "dep:@remix-run/dev"
+
+[[rule]]
+id = "react-router"
+name = "React Router"
+kind = "web-dev-server"
+match = { argv = [["react-router", "dev"]] }
+version_from = "dep:@react-router/dev"
+
+[[rule]]
+id = "angular"
+name = "Angular"
+kind = "web-dev-server"
+match = { argv = [["ng", "serve"]] }
+version_from = "dep:@angular/core"
+
+[[rule]]
+id = "webpack-dev-server"
+name = "webpack dev server"
+kind = "web-dev-server"
+match = { argv = [["webpack", "serve"], ["webpack-dev-server"]] }
+version_from = "dep:webpack-dev-server"
+
+[[rule]]
+id = "storybook"
+name = "Storybook"
+kind = "web-dev-server"
+match = { argv = [["storybook", "dev"], ["start-storybook"]] }
+version_from = "dep:storybook"
+
+[[rule]]
+id = "expo"
+name = "Expo"
+kind = "web-dev-server"
+match = { argv = [["expo", "start"]] }
+version_from = "dep:expo"
+
+[[rule]]
+id = "metro"
+name = "Metro"
+kind = "web-dev-server"
+match = { argv = [["react-native", "start"]] }
+version_from = "dep:react-native"
+
+[[rule]]
+id = "express"
+name = "Express"
+kind = "backend"
+match = { exe = ["node", "nodejs"] }
+require_dep = ["express"]
+confidence = "low"
+version_from = "dep:express"
+
+[[rule]]
+id = "fastify"
+name = "Fastify"
+kind = "backend"
+match = { exe = ["node", "nodejs"] }
+require_dep = ["fastify"]
+confidence = "low"
+version_from = "dep:fastify"
+
+[[rule]]
+id = "nestjs"
+name = "NestJS"
+kind = "backend"
+match = { exe = ["node", "nodejs"], argv = [["nest", "start"]] }
+require_dep = ["@nestjs/core"]
+confidence = "low"
+version_from = "dep:@nestjs/core"
+
+[[rule]]
+id = "hono"
+name = "Hono"
+kind = "backend"
+match = { exe = ["node", "nodejs"] }
+require_dep = ["hono"]
+confidence = "low"
+version_from = "dep:hono"
+
+[[rule]]
+id = "bun"
+name = "Bun"
+kind = "backend"
+match = { exe = ["bun"], argv = [["run"], ["serve"], ["task"]] }
+exe_with_argv = true
+
+[[rule]]
+id = "deno"
+name = "Deno"
+kind = "backend"
+match = { exe = ["deno"], argv = [["run"], ["serve"], ["task"]] }
+exe_with_argv = true
+
+[[rule]]
+id = "rails"
+name = "Rails"
+kind = "backend"
+match = { exe = ["puma"], title_prefix = ["puma"], argv = [["rails", "server"], ["rails", "s"]] }
+exe_needs_file = ["config/application.rb"]
+version_from = "lock:Gemfile.lock:rails"
+
+[[rule]]
+id = "django"
+name = "Django"
+kind = "backend"
+match = { argv = [["manage.py", "runserver"]] }
+
+[[rule]]
+id = "flask"
+name = "Flask"
+kind = "backend"
+match = { argv = [["flask", "run"], ["-m", "flask"]] }
+
+[[rule]]
+id = "fastapi"
+name = "FastAPI"
+kind = "backend"
+match = { exe = ["uvicorn", "hypercorn"], argv = [["uvicorn"], ["hypercorn"], ["fastapi", "dev"], ["fastapi", "run"]] }
+require_dep = ["fastapi"]
+
+[[rule]]
+id = "uvicorn"
+name = "Uvicorn"
+kind = "backend"
+match = { exe = ["uvicorn", "hypercorn"], argv = [["uvicorn"], ["hypercorn"]] }
+
+[[rule]]
+id = "gunicorn"
+name = "Gunicorn"
+kind = "backend"
+match = { exe = ["gunicorn"], argv = [["gunicorn"]] }
+
+[[rule]]
+id = "streamlit"
+name = "Streamlit"
+kind = "notebook"
+match = { argv = [["streamlit", "run"]] }
+
+[[rule]]
+id = "gradio"
+name = "Gradio"
+kind = "notebook"
+match = { argv = [["gradio"]], deps = ["gradio"] }
+
+[[rule]]
+id = "jupyter"
+name = "Jupyter"
+kind = "notebook"
+match = { argv = [["jupyter-lab"], ["jupyter-notebook"], ["jupyter", "lab"], ["jupyter", "notebook"]] }
+
+[[rule]]
+id = "python-http"
+name = "Python http.server"
+kind = "tool"
+match = { argv = [["-m", "http.server"]] }
+
+[[rule]]
+id = "spring-boot"
+name = "Spring Boot"
+kind = "backend"
+match = { argv = [["spring-boot:run"], ["bootrun"]], path_contains = ["spring-boot"] }
+
+[[rule]]
+id = "quarkus"
+name = "Quarkus"
+kind = "backend"
+match = { argv = [["quarkus:dev"], ["quarkusdev"], ["quarkus", "dev"]] }
+
+[[rule]]
+id = "micronaut"
+name = "Micronaut"
+kind = "backend"
+match = { argv = [["mn:run"], ["micronaut:run"]], path_contains = ["io.micronaut"] }
+
+[[rule]]
+id = "ktor"
+name = "Ktor"
+kind = "backend"
+match = { path_contains = ["io.ktor"] }
+
+[[rule]]
+id = "phoenix"
+name = "Phoenix"
+kind = "backend"
+match = { argv = [["phx.server"]] }
+version_from = "lock:mix.lock:phoenix"
+
+[[rule]]
+id = "laravel"
+name = "Laravel"
+kind = "backend"
+match = { argv = [["artisan", "serve"]] }
+version_from = "lock:composer.lock:laravel/framework"
+
+[[rule]]
+id = "php-builtin"
+name = "PHP built-in server"
+kind = "backend"
+match = { exe = ["php"], argv = [["-S"]] }
+exe_with_argv = true
+
+[[rule]]
+id = "hugo"
+name = "Hugo"
+kind = "web-dev-server"
+match = { argv = [["hugo", "server"]] }
+
+[[rule]]
+id = "jekyll"
+name = "Jekyll"
+kind = "web-dev-server"
+match = { argv = [["jekyll", "serve"]] }
+
+[[rule]]
+id = "mkdocs"
+name = "MkDocs"
+kind = "web-dev-server"
+match = { argv = [["mkdocs", "serve"]] }
+
+[[rule]]
+id = "docusaurus"
+name = "Docusaurus"
+kind = "web-dev-server"
+match = { argv = [["docusaurus", "start"]] }
+
+[[rule]]
+id = "eleventy"
+name = "Eleventy"
+kind = "web-dev-server"
+match = { argv = [["eleventy", "--serve"], ["11ty", "--serve"]] }
+
+[[rule]]
+id = "zola"
+name = "Zola"
+kind = "web-dev-server"
+match = { argv = [["zola", "serve"]] }
+
+[[rule]]
+id = "dotnet"
+name = ".NET"
+kind = "backend"
+match = { exe = ["dotnet"], argv = [["run"], ["watch"]] }
+exe_with_argv = true
+
+[[rule]]
+id = "go"
+name = "Go"
+kind = "backend"
+match = { argv = [["air"]], path_contains = ["/go-build"] }
+
+[[rule]]
+id = "rust"
+name = "Rust"
+kind = "backend"
+match = { argv = [["cargo", "run"], ["cargo", "watch"], ["trunk", "serve"], ["dx", "serve"]], path_contains = ["/target/debug/", "/target/release/"] }
+version_from = "lock:Cargo.toml"
+
+[[rule]]
+id = "postgres"
+name = "PostgreSQL"
+kind = "database"
+match = { exe = ["postgres", "postmaster"], image = ["postgres", "postgresql", "pgvector", "timescaledb", "postgis"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "mysql"
+name = "MySQL"
+kind = "database"
+match = { exe = ["mysqld"], image = ["mysql"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "mariadb"
+name = "MariaDB"
+kind = "database"
+match = { exe = ["mariadbd"], image = ["mariadb"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "mongodb"
+name = "MongoDB"
+kind = "database"
+match = { exe = ["mongod"], image = ["mongo", "mongodb"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "redis"
+name = "Redis"
+kind = "cache"
+match = { exe = ["redis-server"], image = ["redis"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "valkey"
+name = "Valkey"
+kind = "cache"
+match = { exe = ["valkey-server"], image = ["valkey"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "memcached"
+name = "Memcached"
+kind = "cache"
+match = { exe = ["memcached"], image = ["memcached"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "elasticsearch"
+name = "Elasticsearch"
+kind = "database"
+match = { path_contains = ["org.elasticsearch"], image = ["elasticsearch"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "opensearch"
+name = "OpenSearch"
+kind = "database"
+match = { path_contains = ["org.opensearch"], image = ["opensearch"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "clickhouse"
+name = "ClickHouse"
+kind = "database"
+match = { exe = ["clickhouse-server"], image = ["clickhouse", "clickhouse-server"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "rabbitmq"
+name = "RabbitMQ"
+kind = "database"
+match = { exe = ["rabbitmq-server"], path_contains = ["/lib/rabbitmq/"], image = ["rabbitmq"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "kafka"
+name = "Kafka"
+kind = "database"
+match = { path_contains = ["kafka.kafka"], image = ["kafka", "cp-kafka"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "nats"
+name = "NATS"
+kind = "database"
+match = { exe = ["nats-server"], image = ["nats"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "minio"
+name = "MinIO"
+kind = "database"
+match = { exe = ["minio"], image = ["minio"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "mailpit"
+name = "Mailpit"
+kind = "tool"
+match = { exe = ["mailpit"], image = ["mailpit"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "mailhog"
+name = "MailHog"
+kind = "tool"
+match = { exe = ["mailhog"], image = ["mailhog"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "localstack"
+name = "LocalStack"
+kind = "tool"
+match = { path_contains = ["localstack"], image = ["localstack"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "nginx"
+name = "nginx"
+kind = "proxy"
+match = { exe = ["nginx"], image = ["nginx"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "caddy"
+name = "Caddy"
+kind = "proxy"
+match = { exe = ["caddy"], image = ["caddy"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "traefik"
+name = "Traefik"
+kind = "proxy"
+match = { exe = ["traefik"], image = ["traefik"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "haproxy"
+name = "HAProxy"
+kind = "proxy"
+match = { exe = ["haproxy"], image = ["haproxy"] }
+version_from = "image_tag"
+
+[[rule]]
+id = "supabase"
+name = "Supabase"
+kind = "tool"
+match = { argv = [["supabase", "start"], ["supabase", "dev"]], image = ["supabase"] }
+
+[[rule]]
+id = "prisma-studio"
+name = "Prisma Studio"
+kind = "tool"
+match = { argv = [["prisma", "studio"]] }
+
+[[rule]]
+id = "drizzle-studio"
+name = "Drizzle Studio"
+kind = "tool"
+match = { argv = [["drizzle-kit", "studio"]] }
+
+[[rule]]
+id = "pgadmin"
+name = "pgAdmin"
+kind = "tool"
+match = { argv = [["pgadmin4"]], image = ["pgadmin", "pgadmin4"] }
+
+[[rule]]
+id = "adminer"
+name = "Adminer"
+kind = "tool"
+match = { path_contains = ["adminer"], image = ["adminer"] }
+
+[[rule]]
+id = "ollama"
+name = "Ollama"
+kind = "backend"
+match = { exe = ["ollama"] }
+
+[[rule]]
+id = "lm-studio"
+name = "LM Studio"
+kind = "backend"
+match = { exe = ["lm studio", "lm-studio", "lms"] }
+
+[[rule]]
+id = "llama-server"
+name = "llama.cpp server"
+kind = "backend"
+match = { exe = ["llama-server"] }
+
+[[rule]]
+id = "vllm"
+name = "vLLM"
+kind = "backend"
+match = { argv = [["vllm", "serve"]], path_contains = ["vllm.entrypoints"] }
+
+[[rule]]
+id = "comfyui"
+name = "ComfyUI"
+kind = "web-dev-server"
+match = { path_contains = ["comfyui"] }
+
+[[rule]]
+id = "ssh-tunnel"
+name = "SSH tunnel"
+kind = "tool"
+category = "tunnel"
+match = { exe = ["ssh"], argv = [["-L"], ["-D"]] }
+exe_with_argv = true
+
+[[rule]]
+id = "kubectl-port-forward"
+name = "kubectl port-forward"
+kind = "tool"
+category = "tunnel"
+match = { argv = [["kubectl", "port-forward"]] }
+
+[[rule]]
+id = "ngrok"
+name = "ngrok"
+kind = "proxy"
+category = "tunnel"
+match = { exe = ["ngrok"] }
+
+[[rule]]
+id = "cloudflared"
+name = "Cloudflare Tunnel"
+kind = "proxy"
+category = "tunnel"
+match = { exe = ["cloudflared"] }
+
+[[rule]]
+id = "tailscale-serve"
+name = "Tailscale serve"
+kind = "proxy"
+category = "tunnel"
+match = { exe = ["tailscale"], argv = [["serve"], ["funnel"]] }
+exe_with_argv = true

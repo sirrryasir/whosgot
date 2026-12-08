@@ -1,0 +1,55 @@
+# A prefork server: the gunicorn master and three workers all hold the same socket.
+# One listener, the master as primary holder (spec 3.3).
+[[snapshot]]
+at = "2026-12-08T12:00:00Z"
+
+[snapshot.host]
+hostname = "laptop"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:8000"
+state = "listen"
+uid = 1000
+holders = [7003, 7001, 7000, 7002]
+
+[[snapshot.process]]
+pid = 7000
+ppid = 1
+start_raw = 7000
+started_at = "2026-12-08T11:00:00Z"
+name = "gunicorn"
+cmdline = ["/home/dev/.venv/bin/python", "/home/dev/.venv/bin/gunicorn", "app:app", "-w", "3"]
+uid = 1000
+
+[[snapshot.process]]
+pid = 7001
+ppid = 7000
+start_raw = 7001
+started_at = "2026-12-08T11:00:01Z"
+name = "gunicorn"
+uid = 1000
+
+[[snapshot.process]]
+pid = 7002
+ppid = 7000
+start_raw = 7002
+started_at = "2026-12-08T11:00:01Z"
+name = "gunicorn"
+uid = 1000
+
+[[snapshot.process]]
+pid = 7003
+ppid = 7000
+start_raw = 7003
+started_at = "2026-12-08T11:00:01Z"
+name = "gunicorn"
+uid = 1000

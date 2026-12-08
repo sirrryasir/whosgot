@@ -1,0 +1,32 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "quiet",
+    "user": null,
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 0,
+    "shown": 0,
+    "hidden": 0,
+    "stale": 0,
+    "exposed": 0,
+    "restricted": 0
+  },
+  "listeners": [],
+  "diagnostics": []
+}

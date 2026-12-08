@@ -1,0 +1,140 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "laptop",
+    "user": null,
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 1,
+    "shown": 1,
+    "hidden": 0,
+    "stale": 0,
+    "exposed": 0,
+    "restricted": 0
+  },
+  "listeners": [
+    {
+      "id": "tcp:8000:7000:7000",
+      "protocol": "tcp",
+      "port": 8000,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:8000",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 3600,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 7000,
+        "started_at": "2026-12-08T11:00:00Z",
+        "ppid": 1,
+        "name": "gunicorn",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "/home/dev/.venv/bin/python",
+          "/home/dev/.venv/bin/gunicorn",
+          "app:app",
+          "-w",
+          "3"
+        ],
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          7000,
+          7001,
+          7002,
+          7003
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "gunicorn",
+        "name": "Gunicorn",
+        "version": null,
+        "kind": "backend",
+        "confidence": "high",
+        "evidence": [
+          "argv: gunicorn",
+          "exe: gunicorn"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T12:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,328 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "box",
+    "user": "dev",
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 3,
+    "shown": 3,
+    "hidden": 0,
+    "stale": 0,
+    "exposed": 1,
+    "restricted": 2
+  },
+  "listeners": [
+    {
+      "id": "tcp:5173:2001:2001",
+      "protocol": "tcp",
+      "port": 5173,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:5173",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 2001,
+        "started_at": "2026-12-08T09:50:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "/home/dev/Dev/store/node_modules/.bin/vite"
+        ],
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          2001
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "vite",
+        "name": "Vite",
+        "version": null,
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "argv: vite"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T10:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:5433:c:aa11bb22",
+      "protocol": "tcp",
+      "port": 5433,
+      "source": "engine",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": null,
+      "process": null,
+      "project": null,
+      "framework": {
+        "id": "postgres",
+        "name": "PostgreSQL",
+        "version": "16",
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "image: postgres:16"
+        ]
+      },
+      "container": {
+        "id": "aa11bb22cc33aa11bb22cc33",
+        "name": "pg",
+        "image": "postgres:16",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-08T09:00:02Z",
+        "compose": null,
+        "published": [
+          {
+            "host_ip": "127.0.0.1",
+            "host_port": 5433,
+            "container_port": 5432,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "docker",
+        "name": "Docker",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "container pg"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T10:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:9000:c:5e6f7a8b",
+      "protocol": "tcp",
+      "port": 9000,
+      "source": "engine",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": null,
+      "process": null,
+      "project": null,
+      "framework": {
+        "id": "minio",
+        "name": "MinIO",
+        "version": null,
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "image: minio/minio:latest"
+        ]
+      },
+      "container": {
+        "id": "5e6f7a8b9c0d5e6f7a8b9c0d",
+        "name": "store-minio-1",
+        "image": "minio/minio:latest",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-08T09:00:02Z",
+        "compose": {
+          "project": "store",
+          "service": "minio",
+          "working_dir": "/home/dev/Dev/store"
+        },
+        "published": [
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 9000,
+            "container_port": 9000,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.30",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T10:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

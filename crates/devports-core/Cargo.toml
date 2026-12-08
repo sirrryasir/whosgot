@@ -1,0 +1,28 @@
+[package]
+name = "devports-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+testing = []
+
+[dependencies]
+directories.workspace = true
+humantime.workspace = true
+humantime-serde.workspace = true
+serde_ignored.workspace = true
+regex.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+schemars.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
+devports-core = { workspace = true, features = ["testing"] }
+jsonschema.workspace = true
+insta.workspace = true

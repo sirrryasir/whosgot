@@ -1,0 +1,418 @@
+# Origin rules (spec 3.9). Markers with confirmed = false are from memory (spec 13.4)
+# and match with at most Medium confidence until a real fixture is captured.
+
+[[rule]]
+id = "claude-code"
+name = "Claude Code"
+kind = "agent"
+boundary = true
+tool = true
+exe = ["claude"]
+argv0 = ["claude"]
+argv_contains = ["@anthropic-ai/claude-code"]
+env = ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"]
+
+[[rule]]
+id = "codex"
+name = "Codex"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["codex"]
+env = ["CODEX_SANDBOX"]
+weak_env = ["CODEX_HOME"]
+
+[[rule]]
+id = "cursor-agent"
+name = "Cursor Agent"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["cursor-agent"]
+env = ["CURSOR_AGENT"]
+
+[[rule]]
+id = "gemini-cli"
+name = "Gemini CLI"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["gemini"]
+argv_contains = ["@google/gemini-cli"]
+env = ["GEMINI_CLI"]
+
+[[rule]]
+id = "aider"
+name = "Aider"
+kind = "agent"
+boundary = true
+tool = true
+exe = ["aider"]
+argv0 = ["aider"]
+
+[[rule]]
+id = "opencode"
+name = "opencode"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["opencode"]
+
+[[rule]]
+id = "amp"
+name = "Amp"
+kind = "agent"
+boundary = true
+generic = true
+tool = true
+confirmed = false
+exe = ["amp"]
+
+[[rule]]
+id = "goose"
+name = "Goose"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["goose"]
+
+[[rule]]
+id = "copilot-cli"
+name = "Copilot CLI"
+kind = "agent"
+boundary = true
+generic = true
+tool = true
+confirmed = false
+exe = ["copilot"]
+
+[[rule]]
+id = "cline"
+name = "Cline"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["cline"]
+
+[[rule]]
+id = "windsurf-agent"
+name = "Windsurf Agent"
+kind = "agent"
+boundary = true
+tool = true
+confirmed = false
+exe = ["windsurf-agent"]
+
+[[rule]]
+id = "cursor"
+name = "Cursor"
+kind = "ide"
+boundary = true
+tool = true
+confirmed = false
+exe = ["cursor", "cursor helper"]
+env = ["CURSOR_TRACE_ID"]
+env_all = [{ name = "TERM_PROGRAM", equals = "vscode" }, { name = "VSCODE_GIT_ASKPASS_NODE", contains = "cursor" }]
+
+[[rule]]
+id = "vscode"
+name = "VS Code"
+kind = "ide"
+boundary = true
+tool = true
+exe = ["code", "code helper", "code-server", "codium"]
+weak_env = ["VSCODE_PID", "VSCODE_IPC_HOOK_CLI"]
+env_all = [{ name = "TERM_PROGRAM", equals = "vscode" }, { name = "VSCODE_GIT_ASKPASS_NODE", not_contains = "cursor" }]
+
+[[rule]]
+id = "jetbrains"
+name = "JetBrains"
+kind = "ide"
+boundary = true
+tool = true
+confirmed = false
+exe = ["idea", "idea64", "webstorm", "webstorm64", "pycharm", "pycharm64", "goland", "goland64", "rustrover", "rustrover64", "rider", "rider64", "phpstorm", "phpstorm64", "clion", "clion64", "datagrip", "fleet"]
+env = ["IDEA_INITIAL_DIRECTORY"]
+weak_env = ["TERMINAL_EMULATOR"]
+
+[[rule]]
+id = "zed"
+name = "Zed"
+kind = "ide"
+boundary = true
+tool = true
+confirmed = false
+exe = ["zed", "zed-editor"]
+env = ["ZED_TERM"]
+
+[[rule]]
+id = "neovim"
+name = "Neovim"
+kind = "ide"
+boundary = true
+tool = true
+exe = ["nvim"]
+env = ["NVIM"]
+
+[[rule]]
+id = "emacs"
+name = "Emacs"
+kind = "ide"
+boundary = true
+tool = true
+exe = ["emacs"]
+env = ["INSIDE_EMACS"]
+
+[[rule]]
+id = "xcode"
+name = "Xcode"
+kind = "ide"
+boundary = true
+tool = true
+exe = ["xcode"]
+
+[[rule]]
+id = "visual-studio"
+name = "Visual Studio"
+kind = "ide"
+boundary = true
+tool = true
+exe = ["devenv"]
+
+[[rule]]
+id = "ci"
+name = "CI runner"
+kind = "ci"
+boundary = true
+exe = ["runner.worker", "gitlab-runner", "buildkite-agent"]
+env = ["GITHUB_ACTIONS", "GITLAB_CI"]
+weak_env = ["CI"]
+
+[[rule]]
+id = "ssh"
+name = "SSH session"
+kind = "ssh"
+boundary = true
+exe = ["sshd", "sshd:", "sshd-session"]
+env = ["SSH_CONNECTION"]
+
+[[rule]]
+id = "systemd"
+name = "systemd"
+kind = "service"
+boundary = true
+parent_only = true
+exe = ["systemd"]
+
+[[rule]]
+id = "launchd"
+name = "launchd"
+kind = "service"
+boundary = true
+parent_only = true
+exe = ["launchd"]
+
+[[rule]]
+id = "windows-service"
+name = "Windows service"
+kind = "service"
+boundary = true
+parent_only = true
+exe = ["services"]
+
+[[rule]]
+id = "cron"
+name = "cron"
+kind = "service"
+boundary = true
+exe = ["cron", "crond"]
+
+[[rule]]
+id = "at"
+name = "at"
+kind = "service"
+boundary = true
+generic = true
+exe = ["atd"]
+
+[[rule]]
+id = "tmux"
+name = "tmux"
+kind = "multiplexer"
+boundary = true
+exe = ["tmux: server", "tmux"]
+env = ["TMUX"]
+
+[[rule]]
+id = "zellij"
+name = "Zellij"
+kind = "multiplexer"
+boundary = true
+exe = ["zellij"]
+env = ["ZELLIJ"]
+
+[[rule]]
+id = "screen"
+name = "GNU screen"
+kind = "multiplexer"
+boundary = true
+generic = true
+exe = ["screen"]
+env = ["STY"]
+
+[[rule]]
+id = "kitty"
+name = "kitty"
+kind = "terminal"
+boundary = true
+exe = ["kitty"]
+env = ["KITTY_WINDOW_ID"]
+
+[[rule]]
+id = "alacritty"
+name = "Alacritty"
+kind = "terminal"
+boundary = true
+exe = ["alacritty"]
+env = ["ALACRITTY_WINDOW_ID"]
+
+[[rule]]
+id = "wezterm"
+name = "WezTerm"
+kind = "terminal"
+boundary = true
+exe = ["wezterm", "wezterm-gui", "wezterm-mux-server"]
+env = ["WEZTERM_PANE"]
+env_all = [{ name = "TERM_PROGRAM", equals = "WezTerm" }]
+
+[[rule]]
+id = "ghostty"
+name = "Ghostty"
+kind = "terminal"
+boundary = true
+exe = ["ghostty"]
+env = ["GHOSTTY_RESOURCES_DIR"]
+env_all = [{ name = "TERM_PROGRAM", equals = "ghostty" }]
+
+[[rule]]
+id = "iterm2"
+name = "iTerm2"
+kind = "terminal"
+boundary = true
+exe = ["iterm2"]
+env = ["ITERM_SESSION_ID"]
+env_all = [{ name = "TERM_PROGRAM", equals = "iTerm.app" }]
+
+[[rule]]
+id = "terminal-app"
+name = "Terminal"
+kind = "terminal"
+boundary = true
+generic = true
+exe = ["terminal"]
+env_all = [{ name = "TERM_PROGRAM", equals = "Apple_Terminal" }]
+
+[[rule]]
+id = "warp"
+name = "Warp"
+kind = "terminal"
+boundary = true
+confirmed = false
+exe = ["warp", "warpterminal"]
+env_all = [{ name = "TERM_PROGRAM", equals = "WarpTerminal" }]
+
+[[rule]]
+id = "gnome-terminal"
+name = "GNOME Terminal"
+kind = "terminal"
+boundary = true
+exe = ["gnome-terminal", "gnome-terminal-", "gnome-terminal-server"]
+
+[[rule]]
+id = "konsole"
+name = "Konsole"
+kind = "terminal"
+boundary = true
+exe = ["konsole"]
+
+[[rule]]
+id = "foot"
+name = "foot"
+kind = "terminal"
+boundary = true
+exe = ["foot", "footclient"]
+
+[[rule]]
+id = "windows-terminal"
+name = "Windows Terminal"
+kind = "terminal"
+boundary = true
+exe = ["windowsterminal"]
+env = ["WT_SESSION"]
+
+[[rule]]
+id = "conhost"
+name = "Console host"
+kind = "terminal"
+boundary = true
+exe = ["conhost", "openconsole"]
+
+[[rule]]
+id = "shell"
+name = "shell"
+kind = "terminal"
+boundary = true
+shell = true
+exe = ["bash", "zsh", "fish", "sh", "dash", "ash", "ksh", "tcsh", "csh", "nu", "pwsh", "powershell", "cmd"]
+
+[[rule]]
+id = "compose"
+name = "Docker Compose"
+kind = "container"
+label = ["com.docker.compose."]
+
+[[rule]]
+id = "devcontainer"
+name = "Dev Container"
+kind = "container"
+label = ["devcontainer."]
+
+[[rule]]
+id = "kubernetes"
+name = "Kubernetes"
+kind = "container"
+label = ["io.kubernetes."]
+
+[[rule]]
+id = "docker"
+name = "Docker"
+kind = "container"
+boundary = true
+exe = ["dockerd", "containerd", "containerd-shim", "docker-proxy", "com.docker.backend"]
+
+[[rule]]
+id = "podman"
+name = "Podman"
+kind = "container"
+boundary = true
+exe = ["podman", "conmon", "rootlessport"]
+
+# Processes whose helper ports are tool-internal noise (spec 3.12). Agents and IDEs above
+# contribute their own names automatically.
+[[tool]]
+id = "browsers"
+names = ["chrome", "google-chrome", "chromium", "chromium-browser", "firefox", "brave", "msedge", "safari", "helium", "vivaldi", "opera"]
+
+[[tool]]
+id = "language-servers"
+names = ["rust-analyzer", "gopls", "pyright", "pyright-langserver", "pylance", "typescript-language-server", "tsserver", "vtsls", "lua-language-server", "clangd", "jedi-language-server", "pylsp", "taplo", "jdtls", "kotlin-language-server", "ruff", "biome"]
+
+[[tool]]
+id = "jvm-tooling"
+names = ["java", "javaw"]

@@ -1,0 +1,550 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "desk",
+    "user": null,
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 5,
+    "shown": 1,
+    "hidden": 4,
+    "stale": 0,
+    "exposed": 0,
+    "restricted": 0
+  },
+  "listeners": [
+    {
+      "id": "tcp:53:420:420",
+      "protocol": "tcp",
+      "port": 53,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.53",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:53",
+      "category": "system",
+      "hidden_by_default": true,
+      "uptime_secs": 21599,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": {
+        "pid": 420,
+        "started_at": "2026-12-08T08:00:01Z",
+        "ppid": 1,
+        "name": "systemd-resolved",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": null,
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "systemd-resolve",
+        "uid": "991",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          420
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:631:410:410",
+      "protocol": "tcp",
+      "port": 631,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:631",
+      "category": "system",
+      "hidden_by_default": true,
+      "uptime_secs": 21599,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": {
+        "pid": 410,
+        "started_at": "2026-12-08T08:00:01Z",
+        "ppid": 1,
+        "name": "cupsd",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": null,
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "root",
+        "uid": "0",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          410
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:5173:5200:5200",
+      "protocol": "tcp",
+      "port": 5173,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:5173",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 3600,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 5200,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "/home/dev/Dev/site/node_modules/.bin/vite"
+        ],
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          5200
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "vite",
+        "name": "Vite",
+        "version": null,
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "argv: vite"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:45123:5100:5100",
+      "protocol": "tcp",
+      "port": 45123,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:45123",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 17995,
+      "owner": {
+        "uid": "1000",
+        "user": null
+      },
+      "process": {
+        "pid": 5100,
+        "started_at": "2026-12-08T09:00:05Z",
+        "ppid": 5000,
+        "name": "code",
+        "title": "code (extension host)",
+        "exe": "/usr/share/code/code",
+        "exe_deleted": false,
+        "cmdline": null,
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": null,
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          5100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 5100)"
+          }
+        ],
+        "session": {
+          "root_pid": 5100,
+          "root_started_at": "2026-12-08T09:00:05Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "udp:5353:400:400",
+      "protocol": "udp",
+      "port": 5353,
+      "source": "os",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "system",
+      "hidden_by_default": true,
+      "uptime_secs": 21599,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": {
+        "pid": 400,
+        "started_at": "2026-12-08T08:00:01Z",
+        "ppid": 1,
+        "name": "avahi-daemon",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": null,
+        "cmdline_redacted": false,
+        "cwd": null,
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "root",
+        "uid": "0",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          400
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T08:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": true,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

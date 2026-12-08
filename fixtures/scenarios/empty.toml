@@ -1,0 +1,22 @@
+# A quiet machine: nothing listening, no container engine.
+[[snapshot]]
+at = "2026-12-08T09:00:00Z"
+
+[snapshot.host]
+hostname = "quiet"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot]]
+at = "2026-12-08T09:00:02Z"
+
+[snapshot.host]
+hostname = "quiet"
+os = "linux"
+uid = 1000

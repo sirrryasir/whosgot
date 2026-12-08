@@ -1,0 +1,2142 @@
+{
+  "$defs": {
+    "ActivityDoc": {
+      "properties": {
+        "connections": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "last_active_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observed_since": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "samples": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connections",
+        "last_active_at",
+        "observed_since",
+        "samples"
+      ],
+      "type": "object"
+    },
+    "BindDoc": {
+      "properties": {
+        "address": {
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "interface": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "v6_only": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "address",
+        "family",
+        "interface",
+        "scope",
+        "v6_only"
+      ],
+      "type": "object"
+    },
+    "CapabilityDoc": {
+      "properties": {
+        "area": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "area",
+        "detail",
+        "hint",
+        "status"
+      ],
+      "type": "object"
+    },
+    "ChainDoc": {
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "pid"
+      ],
+      "type": "object"
+    },
+    "CompactListener": {
+      "properties": {
+        "app": {
+          "description": "Framework name and major version, for example `Next.js 16`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connections": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exposure": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "orphaned": {
+          "type": "boolean"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "started_by_caller": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "stoppable": {
+          "type": "boolean"
+        },
+        "uptime_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "app",
+        "connections",
+        "container",
+        "exposure",
+        "id",
+        "origin",
+        "orphaned",
+        "pid",
+        "port",
+        "project",
+        "project_root",
+        "protocol",
+        "started_by_caller",
+        "state",
+        "stoppable",
+        "uptime_secs",
+        "url"
+      ],
+      "type": "object"
+    },
+    "ComposeDoc": {
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "working_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "service",
+        "working_dir"
+      ],
+      "type": "object"
+    },
+    "ContainerDoc": {
+      "properties": {
+        "compose": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComposeDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "published": {
+          "items": {
+            "$ref": "#/$defs/PublishedDoc"
+          },
+          "type": "array"
+        },
+        "started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "compose",
+        "engine",
+        "id",
+        "image",
+        "name",
+        "published",
+        "started_at",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DiagnosticDoc": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "level": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "hint",
+        "level",
+        "message"
+      ],
+      "type": "object"
+    },
+    "DoctorDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "capabilities": {
+          "items": {
+            "$ref": "#/$defs/CapabilityDoc"
+          },
+          "type": "array"
+        },
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "capabilities",
+        "generated_at",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "ErrorBody": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "exit_code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "hint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "exit_code",
+        "hint",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ErrorDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        },
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "error",
+        "generated_at",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "EvidenceDoc": {
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "detail",
+        "type"
+      ],
+      "type": "object"
+    },
+    "ExposureDoc": {
+      "properties": {
+        "firewall": {
+          "type": "string"
+        },
+        "level": {
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reachable": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "wildcard": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "firewall",
+        "level",
+        "notes",
+        "reachable",
+        "wildcard"
+      ],
+      "type": "object"
+    },
+    "FindFreeDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "lease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FindFreeLease"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ports": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "range": {
+          "$ref": "#/$defs/RangeDoc"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "lease",
+        "ports",
+        "range",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "FindFreeLease": {
+      "properties": {
+        "expires_at": {
+          "type": "string"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "expires_at",
+        "label"
+      ],
+      "type": "object"
+    },
+    "FrameworkDoc": {
+      "properties": {
+        "confidence": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "confidence",
+        "evidence",
+        "id",
+        "kind",
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "HostDoc": {
+      "properties": {
+        "arch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "elevated": {
+          "type": "boolean"
+        },
+        "hostname": {
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "os_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wsl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WslDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "arch",
+        "elevated",
+        "hostname",
+        "os",
+        "os_version",
+        "user",
+        "wsl"
+      ],
+      "type": "object"
+    },
+    "HttpWaitDoc": {
+      "properties": {
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "waited_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "waited_ms"
+      ],
+      "type": "object"
+    },
+    "LeaseDoc": {
+      "properties": {
+        "expires_at": {
+          "type": "string"
+        },
+        "holder": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "expires_at",
+        "holder",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "ListenerDoc": {
+      "properties": {
+        "activity": {
+          "$ref": "#/$defs/ActivityDoc"
+        },
+        "binds": {
+          "items": {
+            "$ref": "#/$defs/BindDoc"
+          },
+          "type": "array"
+        },
+        "category": {
+          "type": "string"
+        },
+        "container": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContainerDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exposure": {
+          "$ref": "#/$defs/ExposureDoc"
+        },
+        "framework": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FrameworkDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hidden_by_default": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "lease": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaseDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "origin": {
+          "$ref": "#/$defs/OriginDoc"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnerDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "process": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProcessDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProjectDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "service": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServiceDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "string"
+        },
+        "staleness": {
+          "$ref": "#/$defs/StalenessDoc"
+        },
+        "stop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StopHintDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` until a stop plan is attached through `DocOptions::stop`."
+        },
+        "uptime_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "activity",
+        "binds",
+        "category",
+        "container",
+        "exposure",
+        "framework",
+        "hidden_by_default",
+        "id",
+        "lease",
+        "origin",
+        "owner",
+        "port",
+        "process",
+        "project",
+        "protocol",
+        "service",
+        "source",
+        "staleness",
+        "stop",
+        "uptime_secs",
+        "url"
+      ],
+      "type": "object"
+    },
+    "OriginDoc": {
+      "properties": {
+        "chain": {
+          "items": {
+            "$ref": "#/$defs/ChainDoc"
+          },
+          "type": "array"
+        },
+        "confidence": {
+          "type": "string"
+        },
+        "evidence": {
+          "description": "Names of matched marker variables only, never values.",
+          "items": {
+            "$ref": "#/$defs/EvidenceDoc"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "orphaned": {
+          "type": "boolean"
+        },
+        "session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "via": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "chain",
+        "confidence",
+        "evidence",
+        "id",
+        "kind",
+        "name",
+        "orphaned",
+        "session",
+        "via"
+      ],
+      "type": "object"
+    },
+    "OwnerDoc": {
+      "properties": {
+        "uid": {
+          "type": "string"
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "uid",
+        "user"
+      ],
+      "type": "object"
+    },
+    "PlanDoc": {
+      "properties": {
+        "expires_at": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "units": {
+          "items": {
+            "$ref": "#/$defs/PlanUnitDoc"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "expires_at",
+        "id",
+        "units"
+      ],
+      "type": "object"
+    },
+    "PlanProcessDoc": {
+      "properties": {
+        "cmdline": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "role": {
+          "description": "`launcher` or `listener`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cmdline",
+        "name",
+        "pid",
+        "role"
+      ],
+      "type": "object"
+    },
+    "PlanUnitDoc": {
+      "properties": {
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "listener_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "method": {
+          "type": "string"
+        },
+        "ports": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "processes": {
+          "items": {
+            "$ref": "#/$defs/PlanProcessDoc"
+          },
+          "type": "array"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefusalDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/StepDoc"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "container",
+        "listener_ids",
+        "method",
+        "ports",
+        "processes",
+        "refusal",
+        "steps",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "ProcessDoc": {
+      "properties": {
+        "cmdline": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "cmdline_redacted": {
+          "type": "boolean"
+        },
+        "cpu_percent": {
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cpu_time_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd_deleted": {
+          "type": "boolean"
+        },
+        "exe": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exe_deleted": {
+          "type": "boolean"
+        },
+        "holders": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path_lossy": {
+          "type": "boolean"
+        },
+        "pgid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ppid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "restricted": {
+          "$ref": "#/$defs/RestrictedDoc"
+        },
+        "rss_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tty": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cmdline",
+        "cmdline_redacted",
+        "cpu_percent",
+        "cpu_time_secs",
+        "cwd",
+        "cwd_deleted",
+        "exe",
+        "exe_deleted",
+        "holders",
+        "name",
+        "path_lossy",
+        "pgid",
+        "pid",
+        "ppid",
+        "restricted",
+        "rss_bytes",
+        "started_at",
+        "title",
+        "tty",
+        "uid",
+        "user"
+      ],
+      "type": "object"
+    },
+    "ProjectDoc": {
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "markers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "package_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path_lossy": {
+          "type": "boolean"
+        },
+        "root": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "vcs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VcsDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "display_name",
+        "markers",
+        "name",
+        "package_path",
+        "path_lossy",
+        "root",
+        "source",
+        "vcs"
+      ],
+      "type": "object"
+    },
+    "PublishedDoc": {
+      "properties": {
+        "container_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "host_ip": {
+          "type": "string"
+        },
+        "host_port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "protocol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "container_port",
+        "host_ip",
+        "host_port",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "RangeDoc": {
+      "properties": {
+        "from": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "to": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "ReasonDoc": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "detail": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "RefusalDoc": {
+      "properties": {
+        "code": {
+          "description": "One of the refusal codes of spec 9.6 (`crate::stop::RefusalCode::as_str`).",
+          "enum": [
+            "rules-unavailable",
+            "unknown-owner",
+            "self",
+            "init",
+            "critical",
+            "protected",
+            "boundary",
+            "service-managed",
+            "system-port",
+            "other-user",
+            "needs-elevation",
+            "out-of-scope",
+            "too-many"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "ReportDoc": {
+      "properties": {
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "units": {
+          "items": {
+            "$ref": "#/$defs/ReportUnitDoc"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "duration_ms",
+        "ok",
+        "units"
+      ],
+      "type": "object"
+    },
+    "ReportUnitDoc": {
+      "properties": {
+        "forced": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "port_free": {
+          "type": "boolean"
+        },
+        "ports": {
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "result": {
+          "description": "`stopped`, `already-gone`, `refused`, `failed` or `respawned`.",
+          "type": "string"
+        },
+        "survivors": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "forced",
+        "message",
+        "port_free",
+        "ports",
+        "result",
+        "survivors"
+      ],
+      "type": "object"
+    },
+    "RestrictedDoc": {
+      "properties": {
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_restricted": {
+          "type": "boolean"
+        },
+        "missing": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "cause",
+        "is_restricted",
+        "missing"
+      ],
+      "type": "object"
+    },
+    "ServiceDoc": {
+      "properties": {
+        "manager": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "unit": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "manager",
+        "scope",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "SessionDoc": {
+      "properties": {
+        "alive": {
+          "type": "boolean"
+        },
+        "root_pid": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "root_started_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "alive",
+        "root_pid",
+        "root_started_at"
+      ],
+      "type": "object"
+    },
+    "SnapshotDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "diagnostics": {
+          "items": {
+            "$ref": "#/$defs/DiagnosticDoc"
+          },
+          "type": "array"
+        },
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "host": {
+          "$ref": "#/$defs/HostDoc"
+        },
+        "listeners": {
+          "items": {
+            "$ref": "#/$defs/ListenerDoc"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/SummaryDoc"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "diagnostics",
+        "generated_at",
+        "host",
+        "listeners",
+        "schema",
+        "summary",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "StalenessDoc": {
+      "properties": {
+        "confidence": {
+          "type": "string"
+        },
+        "idle_secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/ReasonDoc"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confidence",
+        "idle_secs",
+        "reasons",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "StepDoc": {
+      "properties": {
+        "action": {
+          "description": "`signal` or `wait`.",
+          "type": "string"
+        },
+        "secs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signal": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "secs",
+        "signal"
+      ],
+      "type": "object"
+    },
+    "StopDoc": {
+      "description": "`free`, `kill` and `stale --kill`. These are schema-side structs, not the stop module's\ntypes; the binary maps a stop plan and report into them.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "plan": {
+          "$ref": "#/$defs/PlanDoc"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReportDoc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`null` with `--dry-run`."
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "plan",
+        "report",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "StopHintDoc": {
+      "description": "What a stop would do right now (spec 6.2 `stop`).",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "container": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "method": {
+          "description": "`process-tree`, `process-group`, `process`, `container` or `none`.",
+          "type": "string"
+        },
+        "needs_force": {
+          "type": "boolean"
+        },
+        "pids": {
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RefusalDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "allowed",
+        "container",
+        "method",
+        "needs_force",
+        "pids",
+        "refusal"
+      ],
+      "type": "object"
+    },
+    "SummaryDoc": {
+      "properties": {
+        "exposed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hidden": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "restricted": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shown": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stale": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exposed",
+        "hidden",
+        "restricted",
+        "shown",
+        "stale",
+        "total"
+      ],
+      "type": "object"
+    },
+    "ToolDoc": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "VcsDoc": {
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "type": "string"
+        },
+        "main_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worktree": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "branch",
+        "kind",
+        "main_root",
+        "worktree"
+      ],
+      "type": "object"
+    },
+    "WaitDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/WaitResultDoc"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "timed_out": {
+          "type": "boolean"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "results",
+        "schema",
+        "timed_out",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "WaitResultDoc": {
+      "properties": {
+        "http": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HttpWaitDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "waited_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "http",
+        "port",
+        "state",
+        "waited_ms"
+      ],
+      "type": "object"
+    },
+    "WatchEvent": {
+      "oneOf": [
+        {
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "added",
+              "type": "string"
+            },
+            "listener": {
+              "$ref": "#/$defs/ListenerDoc"
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "listener"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "removed",
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "uptime_secs": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "id",
+            "port",
+            "uptime_secs"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Staleness verdict change.",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "state",
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "listener": {
+              "$ref": "#/$defs/ListenerDoc"
+            },
+            "port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "from",
+            "id",
+            "listener",
+            "port",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Exposure level change.",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "exposure",
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "listener": {
+              "$ref": "#/$defs/ListenerDoc"
+            },
+            "port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "from",
+            "id",
+            "listener",
+            "port",
+            "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Any other field; `fields` names them.",
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "changed",
+              "type": "string"
+            },
+            "fields": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "listener": {
+              "$ref": "#/$defs/ListenerDoc"
+            },
+            "port": {
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "fields",
+            "id",
+            "listener",
+            "port"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "at": {
+              "type": "string"
+            },
+            "event": {
+              "const": "error",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "event",
+            "message"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "schema": {
+          "const": "devports/v1",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema"
+      ],
+      "type": "object"
+    },
+    "WhoDoc": {
+      "description": "`schema`, `generated_at` and `tool`, flattened into every document.",
+      "properties": {
+        "generated_at": {
+          "description": "RFC 3339, UTC.",
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/WhoResult"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "const": "devports/v1",
+          "description": "Always `devports/v1`.",
+          "type": "string"
+        },
+        "tool": {
+          "$ref": "#/$defs/ToolDoc"
+        }
+      },
+      "required": [
+        "generated_at",
+        "results",
+        "schema",
+        "tool"
+      ],
+      "type": "object"
+    },
+    "WhoResult": {
+      "properties": {
+        "free": {
+          "type": "boolean"
+        },
+        "listener": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ListenerDoc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "port": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "protocol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "free",
+        "listener",
+        "port",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "WslDoc": {
+      "properties": {
+        "mirrored": {
+          "type": "boolean"
+        },
+        "version": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mirrored",
+        "version"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Every top-level document, so one file describes the whole v1 surface.",
+  "properties": {
+    "compact": {
+      "$ref": "#/$defs/CompactListener"
+    },
+    "doctor": {
+      "$ref": "#/$defs/DoctorDoc"
+    },
+    "error": {
+      "$ref": "#/$defs/ErrorDoc"
+    },
+    "find_free": {
+      "$ref": "#/$defs/FindFreeDoc"
+    },
+    "snapshot": {
+      "$ref": "#/$defs/SnapshotDoc"
+    },
+    "stop": {
+      "$ref": "#/$defs/StopDoc"
+    },
+    "wait": {
+      "$ref": "#/$defs/WaitDoc"
+    },
+    "watch": {
+      "$ref": "#/$defs/WatchEvent"
+    },
+    "who": {
+      "$ref": "#/$defs/WhoDoc"
+    }
+  },
+  "required": [
+    "compact",
+    "doctor",
+    "error",
+    "find_free",
+    "snapshot",
+    "stop",
+    "wait",
+    "watch",
+    "who"
+  ],
+  "title": "AllDocs",
+  "type": "object"
+}

@@ -1,0 +1,1765 @@
+---
+source: crates/devports-core/tests/golden.rs
+assertion_line: 42
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "laptop",
+    "user": "dev",
+    "elevated": false,
+    "wsl": null
+  },
+  "summary": {
+    "total": 16,
+    "shown": 11,
+    "hidden": 5,
+    "stale": 0,
+    "exposed": 5,
+    "restricted": 5
+  },
+  "listeners": [
+    {
+      "id": "tcp:3000:c:4f2a9c1e",
+      "protocol": "tcp",
+      "port": 3000,
+      "source": "both",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3000",
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": null,
+      "project": null,
+      "framework": null,
+      "container": {
+        "id": "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "name": "shop-web-1",
+        "image": "shop-web:dev",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-05T11:58:03Z",
+        "compose": {
+          "project": "shop",
+          "service": "web",
+          "working_dir": "/home/dev/Dev/shop"
+        },
+        "published": [
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 3000,
+            "container_port": 3000,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.20",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3001:c:7a31d0c5",
+      "protocol": "tcp",
+      "port": 3001,
+      "source": "both",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3001",
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": null,
+      "project": null,
+      "framework": null,
+      "container": {
+        "id": "7a31d0c5e2aa7a31d0c5e2aa",
+        "name": "shop-api-1",
+        "image": "shop-api:dev",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-05T11:58:03Z",
+        "compose": {
+          "project": "shop",
+          "service": "api",
+          "working_dir": "/home/dev/Dev/shop"
+        },
+        "published": [
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 3001,
+            "container_port": 8000,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.20",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3100:50010:1796740010",
+      "protocol": "tcp",
+      "port": 3100,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3100",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 50010,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 2200,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "node_modules/.bin/vite",
+          "--port",
+          "3100"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "fixtures/projects/shop/web",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          50010
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "vite",
+        "name": "Vite",
+        "version": null,
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "argv: vite"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 2200)"
+          }
+        ],
+        "session": {
+          "root_pid": 2200,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 2200,
+            "name": "code"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 1,
+        "last_active_at": "2026-12-08T14:16:40Z",
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "active",
+        "idle_secs": 0,
+        "confidence": "high",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3210:47001:1796700500",
+      "protocol": "tcp",
+      "port": 3210,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3210",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 47001,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 1,
+        "name": "next-server",
+        "title": "next-server (v16.0.3)",
+        "exe": "/usr/bin/node",
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "node_modules/.bin/next",
+          "dev",
+          "-p",
+          "3210"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "fixtures/projects/shop/web",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": 47001,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          47001
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "nextjs",
+        "name": "Next.js",
+        "version": "16.0.3",
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "title: next-server",
+          "argv: next dev"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "agent",
+        "id": "claude-code",
+        "name": "Claude Code",
+        "via": [
+          "systemd"
+        ],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "env",
+            "detail": "CLAUDECODE"
+          }
+        ],
+        "session": {
+          "root_pid": 47001,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": false
+        },
+        "orphaned": true,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": [
+          {
+            "code": "orphaned",
+            "detail": null
+          }
+        ]
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3211:51000:1796741000",
+      "protocol": "tcp",
+      "port": 3211,
+      "source": "os",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3211",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 51000,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 3310,
+        "name": "uvicorn",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "python",
+          "-m",
+          "uvicorn",
+          "main:app",
+          "--host",
+          "0.0.0.0",
+          "--port",
+          "3211"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "fixtures/projects/shop/api",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": "pts/3",
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          51000
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "uvicorn",
+        "name": "Uvicorn",
+        "version": null,
+        "kind": "backend",
+        "confidence": "high",
+        "evidence": [
+          "argv: uvicorn",
+          "exe: uvicorn"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "multiplexer",
+        "id": "tmux",
+        "name": "tmux",
+        "via": [
+          "zsh"
+        ],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "tmux: server (pid 3300)"
+          },
+          {
+            "type": "env",
+            "detail": "TMUX"
+          }
+        ],
+        "session": {
+          "root_pid": 3300,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 3310,
+            "name": "zsh"
+          },
+          {
+            "pid": 3300,
+            "name": "tmux: server"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.20",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3212:48811:1796738531",
+      "protocol": "tcp",
+      "port": 3212,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3212",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 48811,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 48801,
+        "name": "next-server",
+        "title": "next-server (v16.0.3)",
+        "exe": "/usr/bin/node",
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "node_modules/.bin/next",
+          "dev",
+          "-p",
+          "3212"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "fixtures/projects/shop/.worktrees/fix-cart/web",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": 48790,
+        "tty": "pts/7",
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          48811
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "nextjs",
+        "name": "Next.js",
+        "version": "16.0.3",
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "title: next-server",
+          "argv: next dev"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "agent",
+        "id": "claude-code",
+        "name": "Claude Code",
+        "via": [
+          "zsh",
+          "kitty"
+        ],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "claude (pid 48102)"
+          },
+          {
+            "type": "env",
+            "detail": "CLAUDECODE"
+          }
+        ],
+        "session": {
+          "root_pid": 48102,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 48801,
+            "name": "node"
+          },
+          {
+            "pid": 48790,
+            "name": "npm"
+          },
+          {
+            "pid": 48760,
+            "name": "zsh"
+          },
+          {
+            "pid": 48102,
+            "name": "claude"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 3,
+        "last_active_at": "2026-12-08T14:16:40Z",
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "active",
+        "idle_secs": 0,
+        "confidence": "high",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:3773:2400:2400",
+      "protocol": "tcp",
+      "port": 3773,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3773",
+      "category": "unknown",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 2400,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 1,
+        "name": "t3-server",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "t3",
+          "serve"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          2400
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "service",
+        "id": "systemd",
+        "name": "systemd",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "systemd (pid 1)"
+          }
+        ],
+        "session": {
+          "root_pid": 1,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 1,
+            "name": "systemd"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:5433:c:9b1f4e7a",
+      "protocol": "tcp",
+      "port": 5433,
+      "source": "both",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": null,
+      "project": null,
+      "framework": {
+        "id": "postgres",
+        "name": "PostgreSQL",
+        "version": "16",
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "image: postgres:16"
+        ]
+      },
+      "container": {
+        "id": "9b1f4e7a20c39b1f4e7a20c3",
+        "name": "shop-db-1",
+        "image": "postgres:16",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-05T11:58:03Z",
+        "compose": {
+          "project": "shop",
+          "service": "db",
+          "working_dir": "/home/dev/Dev/shop"
+        },
+        "published": [
+          {
+            "host_ip": "127.0.0.1",
+            "host_port": 5433,
+            "container_port": 5432,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:9000:c:c0de11aa",
+      "protocol": "tcp",
+      "port": 9000,
+      "source": "both",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": null,
+      "project": null,
+      "framework": {
+        "id": "minio",
+        "name": "MinIO",
+        "version": null,
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "image: minio/minio:latest"
+        ]
+      },
+      "container": {
+        "id": "c0de11aa22bbc0de11aa22bb",
+        "name": "shop-minio-1",
+        "image": "minio/minio:latest",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-05T11:58:03Z",
+        "compose": {
+          "project": "shop",
+          "service": "minio",
+          "working_dir": "/home/dev/Dev/shop"
+        },
+        "published": [
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 9000,
+            "container_port": 9000,
+            "protocol": "tcp"
+          },
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 9001,
+            "container_port": 9001,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.20",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:9001:c:c0de11aa",
+      "protocol": "tcp",
+      "port": 9001,
+      "source": "both",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "container",
+      "hidden_by_default": false,
+      "uptime_secs": null,
+      "owner": {
+        "uid": "0",
+        "user": "root"
+      },
+      "process": null,
+      "project": null,
+      "framework": {
+        "id": "minio",
+        "name": "MinIO",
+        "version": null,
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "image: minio/minio:latest"
+        ]
+      },
+      "container": {
+        "id": "c0de11aa22bbc0de11aa22bb",
+        "name": "shop-minio-1",
+        "image": "minio/minio:latest",
+        "engine": "docker",
+        "state": "running",
+        "started_at": "2026-12-05T11:58:03Z",
+        "compose": {
+          "project": "shop",
+          "service": "minio",
+          "working_dir": "/home/dev/Dev/shop"
+        },
+        "published": [
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 9000,
+            "container_port": 9000,
+            "protocol": "tcp"
+          },
+          {
+            "host_ip": "0.0.0.0",
+            "host_port": 9001,
+            "container_port": 9001,
+            "protocol": "tcp"
+          }
+        ]
+      },
+      "origin": {
+        "kind": "container",
+        "id": "compose",
+        "name": "Docker Compose",
+        "via": [],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "label",
+            "detail": "label com.docker.compose.project"
+          }
+        ],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "lan",
+        "wildcard": true,
+        "reachable": [
+          "192.168.1.20",
+          "172.17.0.1"
+        ],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:36541:4100:4100",
+      "protocol": "tcp",
+      "port": 36541,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:36541",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 4100,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 2200,
+        "name": "java",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "java",
+          "-jar",
+          "lsp.jar"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          4100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 2200)"
+          }
+        ],
+        "session": {
+          "root_pid": 2200,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 2200,
+            "name": "code"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:38201:4100:4100",
+      "protocol": "tcp",
+      "port": 38201,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:38201",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 4100,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 2200,
+        "name": "java",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "java",
+          "-jar",
+          "lsp.jar"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          4100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 2200)"
+          }
+        ],
+        "session": {
+          "root_pid": 2200,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 2200,
+            "name": "code"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:41055:48102:1796700102",
+      "protocol": "tcp",
+      "port": 41055,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:41055",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 48102,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 1600,
+        "name": "claude",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "claude"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": "pts/1",
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          48102
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "agent",
+        "id": "claude-code",
+        "name": "Claude Code",
+        "via": [
+          "zsh",
+          "kitty"
+        ],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "claude (pid 48102)"
+          },
+          {
+            "type": "env",
+            "detail": "CLAUDECODE"
+          }
+        ],
+        "session": {
+          "root_pid": 48102,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:41056:48102:1796700102",
+      "protocol": "tcp",
+      "port": 41056,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:41056",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 48102,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 1600,
+        "name": "claude",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "claude"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": "pts/1",
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          48102
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "agent",
+        "id": "claude-code",
+        "name": "Claude Code",
+        "via": [
+          "zsh",
+          "kitty"
+        ],
+        "confidence": "high",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "claude (pid 48102)"
+          },
+          {
+            "type": "env",
+            "detail": "CLAUDECODE"
+          }
+        ],
+        "session": {
+          "root_pid": 48102,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:41877:4100:4100",
+      "protocol": "tcp",
+      "port": 41877,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:41877",
+      "category": "tool-internal",
+      "hidden_by_default": true,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 4100,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 2200,
+        "name": "java",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "java",
+          "-jar",
+          "lsp.jar"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/Dev/shop",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          4100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 2200)"
+          }
+        ],
+        "session": {
+          "root_pid": 2200,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 2200,
+            "name": "code"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:46363:50020:1796740020",
+      "protocol": "tcp",
+      "port": 46363,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:46363",
+      "category": "dev-server",
+      "hidden_by_default": false,
+      "uptime_secs": 4600,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 50020,
+        "started_at": "2026-12-08T13:00:00Z",
+        "ppid": 2200,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "node_modules/.bin/vite"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "fixtures/projects/shop/admin",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          50020
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "vite",
+        "name": "Vite",
+        "version": null,
+        "kind": "web-dev-server",
+        "confidence": "high",
+        "evidence": [
+          "argv: vite"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "ide",
+        "id": "vscode",
+        "name": "VS Code",
+        "via": [],
+        "confidence": "medium",
+        "evidence": [
+          {
+            "type": "ancestor",
+            "detail": "code (pid 2200)"
+          }
+        ],
+        "session": {
+          "root_pid": 2200,
+          "root_started_at": "2026-12-08T13:00:00Z",
+          "alive": true
+        },
+        "orphaned": false,
+        "chain": [
+          {
+            "pid": 2200,
+            "name": "code"
+          }
+        ]
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T14:16:40Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

@@ -1,0 +1,45 @@
+# Listeners the probe may not fully read: a root-owned socket with no holder (another user),
+# a hidepid mount hiding another user's process, and a same-uid process with refused fields.
+[[snapshot]]
+at = "2026-12-08T11:00:00Z"
+
+[snapshot.host]
+hostname = "shared"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:8080"
+state = "listen"
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:4000"
+state = "listen"
+uid = 1001
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3000"
+state = "listen"
+uid = 1000
+holders = [3100]
+
+[[snapshot.process]]
+pid = 3100
+ppid = 1
+start_raw = 3100
+started_at = "2026-12-08T10:00:00Z"
+name = "node"
+uid = 1000
+restricted = { is_restricted = true, missing = ["cwd", "cmdline", "env_markers"], cause = "sandbox" }

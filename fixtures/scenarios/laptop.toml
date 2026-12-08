@@ -1,0 +1,423 @@
+# The owner's laptop: dev servers from an agent, an IDE and tmux, Docker-published
+# ports that show up as root with no holder, and tool-internal listeners.
+[[snapshot]]
+at = "2026-12-08T14:16:40Z"
+
+[snapshot.host]
+hostname = "laptop"
+os = "linux"
+elevated = false
+uid = 1000
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3210"
+state = "listen"
+inode = 903210
+uid = 1000
+holders = [47001]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3212"
+state = "listen"
+inode = 903212
+uid = 1000
+holders = [48811]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3100"
+state = "listen"
+inode = 903100
+uid = 1000
+holders = [50010]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:46363"
+state = "listen"
+inode = 946363
+uid = 1000
+holders = [50020]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:3211"
+state = "listen"
+inode = 903211
+uid = 1000
+holders = [51000]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:3000"
+state = "listen"
+inode = 903000
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:3001"
+state = "listen"
+inode = 903001
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:5433"
+state = "listen"
+inode = 905433
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:9000"
+state = "listen"
+inode = 909000
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:9001"
+state = "listen"
+inode = 909001
+uid = 0
+holders = []
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:41055"
+state = "listen"
+inode = 941055
+uid = 1000
+holders = [48102]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:41056"
+state = "listen"
+inode = 941056
+uid = 1000
+holders = [48102]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:3773"
+state = "listen"
+inode = 903773
+uid = 1000
+holders = [2400]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:36541"
+state = "listen"
+inode = 936541
+uid = 1000
+holders = [4100]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:41877"
+state = "listen"
+inode = 941877
+uid = 1000
+holders = [4100]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:38201"
+state = "listen"
+inode = 938201
+uid = 1000
+holders = [4100]
+
+[[snapshot.process]]
+pid = 1
+ppid = 0
+start_raw = 1
+started_at = "2026-12-08T13:00:00Z"
+name = "systemd"
+user = "root"
+uid = 0
+exe = "/usr/lib/systemd/systemd"
+
+[[snapshot.process]]
+pid = 1500
+ppid = 1
+start_raw = 1500
+started_at = "2026-12-08T13:00:00Z"
+name = "kitty"
+user = "dev"
+uid = 1000
+cwd = "/home/dev"
+
+[[snapshot.process]]
+pid = 1600
+ppid = 1500
+start_raw = 1600
+started_at = "2026-12-08T13:00:00Z"
+name = "zsh"
+user = "dev"
+uid = 1000
+cwd = "/home/dev"
+tty = "pts/1"
+
+[[snapshot.process]]
+pid = 2200
+ppid = 1
+start_raw = 2200
+started_at = "2026-12-08T13:00:00Z"
+name = "code"
+user = "dev"
+uid = 1000
+cwd = "/home/dev"
+env_markers = ["VSCODE_PID"]
+
+[[snapshot.process]]
+pid = 2400
+ppid = 1
+start_raw = 2400
+started_at = "2026-12-08T13:00:00Z"
+name = "t3-server"
+user = "dev"
+uid = 1000
+cmdline = ["t3", "serve"]
+cwd = "/home/dev"
+
+[[snapshot.process]]
+pid = 3300
+ppid = 1
+start_raw = 3300
+started_at = "2026-12-08T13:00:00Z"
+name = "tmux: server"
+user = "dev"
+uid = 1000
+cwd = "/home/dev"
+
+[[snapshot.process]]
+pid = 3310
+ppid = 3300
+start_raw = 3310
+started_at = "2026-12-08T13:00:00Z"
+name = "zsh"
+user = "dev"
+uid = 1000
+cwd = "/home/dev/Dev/shop/api"
+tty = "pts/3"
+env_markers = ["TMUX"]
+
+[[snapshot.process]]
+pid = 4100
+ppid = 2200
+start_raw = 4100
+started_at = "2026-12-08T13:00:00Z"
+name = "java"
+user = "dev"
+uid = 1000
+cmdline = ["java", "-jar", "lsp.jar"]
+cwd = "/home/dev/Dev/shop"
+
+[[snapshot.process]]
+pid = 48102
+ppid = 1600
+start_raw = 1796700102
+started_at = "2026-12-08T13:00:00Z"
+name = "claude"
+user = "dev"
+uid = 1000
+cmdline = ["claude"]
+cwd = "/home/dev/Dev/shop"
+tty = "pts/1"
+env_markers = ["CLAUDECODE"]
+
+[[snapshot.process]]
+pid = 48760
+ppid = 48102
+start_raw = 1796738400
+started_at = "2026-12-08T13:00:00Z"
+name = "zsh"
+user = "dev"
+uid = 1000
+cmdline = ["zsh", "-c", "npm run dev"]
+cwd = "fixtures/projects/shop/.worktrees/fix-cart/web"
+env_markers = ["CLAUDECODE"]
+
+[[snapshot.process]]
+pid = 48790
+ppid = 48760
+start_raw = 1796738410
+started_at = "2026-12-08T13:00:00Z"
+name = "npm"
+user = "dev"
+uid = 1000
+cmdline = ["npm", "run", "dev"]
+cwd = "fixtures/projects/shop/.worktrees/fix-cart/web"
+pgid = 48790
+tty = "pts/7"
+
+[[snapshot.process]]
+pid = 48801
+ppid = 48790
+start_raw = 1796738420
+started_at = "2026-12-08T13:00:00Z"
+name = "node"
+user = "dev"
+uid = 1000
+cmdline = ["node", "node_modules/.bin/next", "dev", "-p", "3212"]
+cwd = "fixtures/projects/shop/.worktrees/fix-cart/web"
+pgid = 48790
+tty = "pts/7"
+
+[[snapshot.process]]
+pid = 48811
+ppid = 48801
+start_raw = 1796738531
+started_at = "2026-12-08T13:00:00Z"
+name = "next-server"
+user = "dev"
+uid = 1000
+exe = "/usr/bin/node"
+title = "next-server (v16.0.3)"
+cmdline = ["node", "node_modules/.bin/next", "dev", "-p", "3212"]
+cwd = "fixtures/projects/shop/.worktrees/fix-cart/web"
+pgid = 48790
+tty = "pts/7"
+env_markers = ["CLAUDECODE"]
+
+[[snapshot.process]]
+pid = 47001
+ppid = 1
+start_raw = 1796700500
+started_at = "2026-12-08T13:00:00Z"
+name = "next-server"
+user = "dev"
+uid = 1000
+exe = "/usr/bin/node"
+title = "next-server (v16.0.3)"
+cmdline = ["node", "node_modules/.bin/next", "dev", "-p", "3210"]
+cwd = "fixtures/projects/shop/web"
+pgid = 47001
+env_markers = ["CLAUDECODE"]
+
+[[snapshot.process]]
+pid = 50010
+ppid = 2200
+start_raw = 1796740010
+started_at = "2026-12-08T13:00:00Z"
+name = "node"
+user = "dev"
+uid = 1000
+cmdline = ["node", "node_modules/.bin/vite", "--port", "3100"]
+cwd = "fixtures/projects/shop/web"
+env_markers = [["TERM_PROGRAM", "vscode"]]
+
+[[snapshot.process]]
+pid = 50020
+ppid = 2200
+start_raw = 1796740020
+started_at = "2026-12-08T13:00:00Z"
+name = "node"
+user = "dev"
+uid = 1000
+cmdline = ["node", "node_modules/.bin/vite"]
+cwd = "fixtures/projects/shop/admin"
+env_markers = [["TERM_PROGRAM", "vscode"]]
+
+[[snapshot.process]]
+pid = 51000
+ppid = 3310
+start_raw = 1796741000
+started_at = "2026-12-08T13:00:00Z"
+name = "uvicorn"
+user = "dev"
+uid = 1000
+cmdline = ["python", "-m", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "3211"]
+cwd = "fixtures/projects/shop/api"
+tty = "pts/3"
+env_markers = ["TMUX"]
+
+[[snapshot.connection]]
+protocol = "tcp"
+local_port = 3212
+holder = { pid = 48811, start_raw = 1796738531 }
+established = 3
+last_data_age = "4s"
+
+[[snapshot.connection]]
+protocol = "tcp"
+local_port = 3100
+holder = { pid = 50010, start_raw = 1796740010 }
+established = 1
+last_data_age = "4s"
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.interface]]
+name = "wlan0"
+addrs = ["192.168.1.20"]
+up = true
+kind_hint = "wifi"
+
+[[snapshot.interface]]
+name = "docker0"
+addrs = ["172.17.0.1"]
+up = true
+kind_hint = "bridge"
+
+[[snapshot.container]]
+id = "4f2a9c1e0b7d4f2a9c1e0b7d"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "shop-web-1"
+image = "shop-web:dev"
+state = "running"
+created_at = "2026-12-05T11:57:50Z"
+started_at = "2026-12-05T11:58:03Z"
+compose = { project = "shop", service = "web", working_dir = "/home/dev/Dev/shop" }
+ports = [{ host_ip = "0.0.0.0", host_port = 3000, container_port = 3000, protocol = "tcp" }]
+
+[[snapshot.container]]
+id = "7a31d0c5e2aa7a31d0c5e2aa"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "shop-api-1"
+image = "shop-api:dev"
+state = "running"
+created_at = "2026-12-05T11:57:50Z"
+started_at = "2026-12-05T11:58:03Z"
+compose = { project = "shop", service = "api", working_dir = "/home/dev/Dev/shop" }
+ports = [{ host_ip = "0.0.0.0", host_port = 3001, container_port = 8000, protocol = "tcp" }]
+
+[[snapshot.container]]
+id = "9b1f4e7a20c39b1f4e7a20c3"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "shop-db-1"
+image = "postgres:16"
+state = "running"
+created_at = "2026-12-05T11:57:50Z"
+started_at = "2026-12-05T11:58:03Z"
+compose = { project = "shop", service = "db", working_dir = "/home/dev/Dev/shop" }
+ports = [{ host_ip = "127.0.0.1", host_port = 5433, container_port = 5432, protocol = "tcp" }]
+
+[[snapshot.container]]
+id = "c0de11aa22bbc0de11aa22bb"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "shop-minio-1"
+image = "minio/minio:latest"
+state = "running"
+created_at = "2026-12-05T11:57:50Z"
+started_at = "2026-12-05T11:58:03Z"
+compose = { project = "shop", service = "minio", working_dir = "/home/dev/Dev/shop" }
+ports = [{ host_ip = "0.0.0.0", host_port = 9000, container_port = 9000, protocol = "tcp" }, { host_ip = "0.0.0.0", host_port = 9001, container_port = 9001, protocol = "tcp" }]

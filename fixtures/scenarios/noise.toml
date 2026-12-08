@@ -1,0 +1,114 @@
+# A busy desktop: system services and editor helpers that the default view hides, around
+# one dev server that it shows.
+[[snapshot]]
+at = "2026-12-08T14:00:00Z"
+
+[snapshot.host]
+hostname = "desk"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.socket]]
+protocol = "udp"
+local = "0.0.0.0:5353"
+state = "bound"
+uid = 0
+holders = [400]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:631"
+state = "listen"
+uid = 0
+holders = [410]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.53:53"
+state = "listen"
+uid = 0
+holders = [420]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:45123"
+state = "listen"
+uid = 1000
+holders = [5100]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:5173"
+state = "listen"
+uid = 1000
+holders = [5200]
+
+[[snapshot.process]]
+pid = 1
+ppid = 0
+start_raw = 1
+started_at = "2026-12-08T08:00:00Z"
+name = "systemd"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 400
+ppid = 1
+start_raw = 400
+started_at = "2026-12-08T08:00:01Z"
+name = "avahi-daemon"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 410
+ppid = 1
+start_raw = 410
+started_at = "2026-12-08T08:00:01Z"
+name = "cupsd"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 420
+ppid = 1
+start_raw = 420
+started_at = "2026-12-08T08:00:01Z"
+name = "systemd-resolved"
+user = "systemd-resolve"
+uid = 991
+
+[[snapshot.process]]
+pid = 5000
+ppid = 1
+start_raw = 5000
+started_at = "2026-12-08T09:00:00Z"
+name = "code"
+exe = "/usr/share/code/code"
+uid = 1000
+
+[[snapshot.process]]
+pid = 5100
+ppid = 5000
+start_raw = 5100
+started_at = "2026-12-08T09:00:05Z"
+name = "code"
+title = "code (extension host)"
+exe = "/usr/share/code/code"
+uid = 1000
+
+[[snapshot.process]]
+pid = 5200
+ppid = 1
+start_raw = 5200
+started_at = "2026-12-08T13:00:00Z"
+name = "node"
+cmdline = ["node", "/home/dev/Dev/site/node_modules/.bin/vite"]
+uid = 1000

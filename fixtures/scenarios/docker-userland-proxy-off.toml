@@ -1,0 +1,77 @@
+# Docker with "userland-proxy": false. Published ports are NAT rules only, so the socket
+# table has no listener for them; the engine API is the only source (spec 3.6 step 3).
+[[snapshot]]
+at = "2026-12-08T10:00:00Z"
+
+[snapshot.host]
+hostname = "box"
+os = "linux"
+uid = 1000
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.interface]]
+name = "eth0"
+addrs = ["192.168.1.30"]
+up = true
+kind_hint = "ethernet"
+
+[[snapshot.interface]]
+name = "docker0"
+addrs = ["172.17.0.1"]
+up = true
+kind_hint = "bridge"
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:5173"
+state = "listen"
+uid = 1000
+holders = [2001]
+
+[[snapshot.process]]
+pid = 1
+ppid = 0
+start_raw = 1
+started_at = "2026-12-08T08:00:00Z"
+name = "systemd"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 2001
+ppid = 1
+start_raw = 2001
+started_at = "2026-12-08T09:50:00Z"
+name = "node"
+cmdline = ["node", "/home/dev/Dev/store/node_modules/.bin/vite"]
+user = "dev"
+uid = 1000
+
+[[snapshot.container]]
+id = "5e6f7a8b9c0d5e6f7a8b9c0d"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "store-minio-1"
+image = "minio/minio:latest"
+state = "running"
+created_at = "2026-12-08T09:00:00Z"
+started_at = "2026-12-08T09:00:02Z"
+compose = { project = "store", service = "minio", working_dir = "/home/dev/Dev/store" }
+labels = { "com.docker.compose.project" = "store", "com.docker.compose.service" = "minio" }
+ports = [{ host_ip = "0.0.0.0", host_port = 9000, container_port = 9000, protocol = "tcp" }]
+
+[[snapshot.container]]
+id = "aa11bb22cc33aa11bb22cc33"
+engine = "docker"
+endpoint = "/var/run/docker.sock"
+name = "pg"
+image = "postgres:16"
+state = "running"
+created_at = "2026-12-08T09:00:00Z"
+started_at = "2026-12-08T09:00:02Z"
+ports = [{ host_ip = "127.0.0.1", host_port = 5433, container_port = 5432, protocol = "tcp" }]

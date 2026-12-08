@@ -1,0 +1,9 @@
+# Processes a stop must treat as critical (spec 9.6). Names are matched like origin rules:
+# lowercase, without .exe.
+name = [
+  "systemd", "launchd", "sshd", "dockerd", "containerd", "com.docker.backend",
+  "xorg", "xwayland", "wayland", "gnome-shell", "kwin_wayland", "kwin_x11", "mutter",
+  "sway", "hyprland", "weston", "windowserver", "loginwindow",
+  "explorer", "csrss", "lsass", "services", "svchost", "wininit", "winlogon",
+  "gdm", "sddm", "lightdm",
+]
