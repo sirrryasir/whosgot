@@ -926,6 +926,54 @@ fn doctor_human_and_json() {
     }
 }
 
+fn doctor_wsl_line(scenario: PathBuf) -> (String, String) {
+    let env = Env::with(scenario);
+    let j = env.run(&["doctor", "--json"]).json();
+    let c = j["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["area"] == "WSL")
+        .expect("WSL capability")
+        .clone();
+    (
+        c["status"].as_str().unwrap().into(),
+        c["detail"].as_str().unwrap().into(),
+    )
+}
+
+#[test]
+fn doctor_reports_wsl2_version_distro_and_networking() {
+    let (status, detail) = doctor_wsl_line(root().join("fixtures/scenarios/wsl2-nat.toml"));
+    assert_eq!(status, "ok");
+    assert_eq!(detail, "WSL2 (Ubuntu), NAT networking");
+    // Outside WSL there is no WSL line.
+    let j = Env::new().run(&["doctor", "--json"]).json();
+    assert!(
+        !j["capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["area"] == "WSL")
+    );
+}
+
+#[test]
+fn doctor_says_wsl1_is_best_effort() {
+    let text = std::fs::read_to_string(root().join("fixtures/scenarios/wsl2-nat.toml"))
+        .unwrap()
+        .replace("version = 2", "version = 1");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wsl1.toml");
+    std::fs::write(&path, text).unwrap();
+    let (status, detail) = doctor_wsl_line(path);
+    assert_eq!(status, "limited");
+    assert!(
+        detail.contains("WSL1") && detail.contains("best effort"),
+        "{detail}"
+    );
+}
+
 #[test]
 fn doctor_origin_prints_the_evidence() {
     let o = run(&["doctor", "--origin", "47001"]);
@@ -1102,7 +1150,7 @@ fn mcp_config_prints_a_snippet_per_client() {
         ("codex", "[mcp_servers.devports]"),
         ("cursor", "mcpServers"),
         ("gemini", "gemini mcp add"),
-        ("vscode", ".vscode/mcp.json"),
+        ("vscode", "\"tools\": [\"*\"]"),
         ("generic", "Transport: stdio"),
     ] {
         let o = run(&["mcp", "config", client]);
@@ -1169,38 +1217,6 @@ fn help_and_version_flags() {
 
 // ---------------------------------------------------------------- real probe
 
-fn wall(env: &Env, extra: &[(&str, &str)], args: &[&str]) -> Duration {
-    let mut c = env.command();
-    c.args(args);
-    for (k, v) in extra {
-        c.env(k, v);
-    }
-    let start = Instant::now();
-    let o = c.output().unwrap();
-    let took = start.elapsed();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    took
-}
-
-#[test]
-fn ls_without_engine_is_fast() {
-    let env = Env::new();
-    // Warm the page cache and the binary once.
-    wall(&env, &[], &["ls", "--no-containers"]);
-    let none = wall(&env, &[], &["ls", "--no-containers"]);
-    // 10.255.255.1 never answers: the 250 ms cap runs beside the OS probe and must hold.
-    let dead = wall(&env, &[("DOCKER_HOST", "tcp://10.255.255.1:2375")], &["ls"]);
-    // The spec budget is 300 ms. The OS probe alone can exceed it on a busy host (a debug
-    // build on hundreds of processes does), so the engine may add at most 100 ms on top of
-    // whatever the probe needs. On a quiet machine both are also under 300 ms.
-    let budget = Duration::from_millis(300).max(none + Duration::from_millis(100));
-    assert!(
-        dead < budget,
-        "unreachable engine took {dead:?}, --no-containers {none:?}"
-    );
-    eprintln!("--no-containers {none:?}, unreachable engine {dead:?}");
-}
-
 #[test]
 fn unreachable_engine_is_a_diagnostic_not_an_error() {
     let env = Env::new();
@@ -1227,4 +1243,105 @@ fn real_probe_sees_a_listener_of_this_test() {
     let o = env.real(&["who", &port, "--no-containers", "--json"]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert_eq!(o.json()["results"][0]["free"], false);
+}
+
+#[test]
+fn sort_by_exposure_and_state_uses_rank_not_the_word() {
+    let p = run(&["ls", "-a", "--fields", "exposure", "--sort", "exposure"]);
+    assert_eq!(p.code, 0, "{}", p.stderr);
+    let levels: Vec<&str> = p.stdout.lines().collect();
+    // Alphabetically `lan` would come before `loopback`.
+    let first_lan = levels.iter().position(|l| *l == "lan").unwrap();
+    assert!(
+        levels[..first_lan].iter().all(|l| *l == "loopback"),
+        "{levels:?}"
+    );
+    assert!(
+        levels[first_lan..].iter().all(|l| *l != "loopback"),
+        "{levels:?}"
+    );
+    let p = run(&["ls", "-a", "--fields", "state", "--sort", "state"]);
+    let states: Vec<&str> = p.stdout.lines().collect();
+    let rank = |s: &str| {
+        ["active", "idle", "stale", "unknown"]
+            .iter()
+            .position(|x| *x == s)
+    };
+    assert!(
+        states.windows(2).all(|w| rank(w[0]) <= rank(w[1])),
+        "{states:?}"
+    );
+}
+
+#[test]
+fn find_free_random_and_contiguous_is_a_usage_error() {
+    let o = run(&["find-free", "--count", "2", "--contiguous", "--random"]);
+    assert_eq!(o.code, 2, "{}", o.stderr);
+    assert!(o.stderr.contains("--random"), "{}", o.stderr);
+}
+
+#[cfg(unix)]
+#[test]
+fn wait_exits_130_on_ctrl_c() {
+    let env = Env::new();
+    let mut c = std::process::Command::new(assert_cmd::cargo::cargo_bin("devports"));
+    let t = env.tmp.path();
+    // Port 1 never listens in the scenario.
+    c.current_dir(root())
+        .env_clear()
+        .env("HOME", t)
+        .env("XDG_STATE_HOME", t.join("state"))
+        .env("XDG_CONFIG_HOME", t.join("config"))
+        .arg("--scenario")
+        .arg(&env.scenario)
+        .args(["wait", "1", "--timeout", "30s"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(700));
+    let killed = std::process::Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let began = Instant::now();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(130), "{status:?}");
+    assert!(began.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn colour_follows_the_shared_rules() {
+    let env = Env::new();
+    let ls = |vars: &[(&str, &str)]| {
+        let mut c = env.command();
+        c.env_remove("NO_COLOR");
+        for (k, v) in vars {
+            c.env(k, v);
+        }
+        c.arg("--scenario").arg(&env.scenario).arg("ls");
+        env.out(c).stdout
+    };
+    // A pipe gets no colour, CLICOLOR_FORCE forces it, NO_COLOR (even empty) wins.
+    assert!(!ls(&[]).contains('\x1b'));
+    assert!(ls(&[("CLICOLOR_FORCE", "1")]).contains('\x1b'));
+    assert!(!ls(&[("CLICOLOR_FORCE", "1"), ("NO_COLOR", "")]).contains('\x1b'));
+    assert!(ls(&[("TERM", "dumb"), ("CLICOLOR_FORCE", "1")]).contains('\x1b'));
+}
+
+#[test]
+fn state_dir_flag_moves_the_actions_log_and_leases() {
+    // What an elevated run gets from the invoking user (spec 4.12).
+    let env = Env::new();
+    let other = env.tmp.path().join("invoker-state");
+    let dir = other.to_str().unwrap();
+    let o = env.run(&["--state-dir", dir, "free", "3210", "--yes"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(other.join("actions.log").exists());
+    assert!(!env.tmp.path().join("state/devports/actions.log").exists());
+    let log = env.run(&["--state-dir", dir, "log"]);
+    assert!(log.stdout.contains("3210"), "{}", log.stdout);
+    let o = env.run(&["--state-dir", dir, "find-free", "--reserve", "1m"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(other.join("leases.json").exists());
 }

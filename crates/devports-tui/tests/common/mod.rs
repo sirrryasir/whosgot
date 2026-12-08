@@ -14,23 +14,28 @@ use devports_core::model::{
 };
 use devports_core::stop::StopOptions;
 use devports_core::testing::{FakeActuator, FakeClock, FakeProbe};
-use devports_tui::{App, Command, Event, TuiOptions};
+use devports_tui::{App, Command, Event, Role, Theme, TuiOptions};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
+use ratatui::style::{Color, Modifier};
 
 pub fn scenario(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../fixtures/scenarios/{name}.toml"))
 }
 
 pub fn engine(name: &str) -> Engine {
+    engine_with(name, Config::default())
+}
+
+pub fn engine_with(name: &str, config: Config) -> Engine {
     let dir = std::env::temp_dir().join(format!("devports-tui-test-{}-{name}", std::process::id()));
     // 2026-12-08T14:16:40Z, the scenario's own time.
     let clock = FakeClock::new(UNIX_EPOCH + Duration::from_secs(1_796_739_400));
     Engine::new(
         Box::new(FakeProbe::from_scenario(scenario(name)).expect("scenario")),
         Box::new(FakeActuator::default()),
-        Config::default(),
+        config,
         Arc::new(clock),
     )
     .with_paths(dir)
@@ -306,9 +311,69 @@ pub fn text(app: &App, w: u16, h: u16) -> String {
     buf_text(&render_buf(app, w, h))
 }
 
-/// Style runs, one line each: `row  x0..x1  fg mods`. Cells with the default style are left out.
-pub fn style_dump(buf: &Buffer) -> String {
-    use ratatui::style::{Color, Modifier};
+/// The theme roles that make up a cell's style (spec 10.3): `warn|stale` when two roles share a
+/// style, `selected warn|stale` for a selected warning. A role whose style is part of a bigger
+/// matching one (bold inside alert's bold red) is left out. Anything no role explains is shown raw.
+/// A role's style as the foreground it sets and the modifiers it adds.
+type Look = (Option<Color>, Modifier);
+
+fn role_names(theme: Theme, fg: Color, modifier: Modifier) -> String {
+    const ALL: [(Role, &str); 13] = [
+        (Role::Normal, "normal"),
+        (Role::Muted, "muted"),
+        (Role::Selected, "selected"),
+        (Role::Marked, "marked"),
+        (Role::Warn, "warn"),
+        (Role::Alert, "alert"),
+        (Role::Stale, "stale"),
+        (Role::Ok, "ok"),
+        (Role::New, "new"),
+        (Role::Gone, "gone"),
+        (Role::Restricted, "restricted"),
+        (Role::Accent, "accent"),
+        (Role::Match, "match"),
+    ];
+    let parts = |r: Role| {
+        let s = theme.style(r);
+        (s.fg.filter(|c| *c != Color::Reset), s.add_modifier)
+    };
+    let inside = |(f, m): Look| {
+        f.is_none_or(|f| f == fg) && modifier.contains(m) && (f.is_some() || !m.is_empty())
+    };
+    // Roles grouped by identical style, keeping those found in the cell.
+    let mut groups: Vec<(Look, Vec<&str>)> = Vec::new();
+    for (r, name) in ALL {
+        let p = parts(r);
+        if !inside(p) {
+            continue;
+        }
+        match groups.iter_mut().find(|g| g.0 == p) {
+            Some(g) => g.1.push(name),
+            None => groups.push((p, vec![name])),
+        }
+    }
+    let bigger = |a: Look, b: Look| a != b && b.1.contains(a.1) && (a.0.is_none() || a.0 == b.0);
+    let keep: Vec<_> = groups
+        .iter()
+        .filter(|a| !groups.iter().any(|b| bigger(a.0, b.0)))
+        .collect();
+    let mut covered_fg = None;
+    let mut covered = Modifier::empty();
+    let mut names: Vec<String> = Vec::new();
+    for g in &keep {
+        covered_fg = covered_fg.or(g.0.0);
+        covered |= g.0.1;
+        names.push(g.1.join("|"));
+    }
+    let left = modifier - covered;
+    if (fg != Color::Reset && covered_fg != Some(fg)) || !left.is_empty() {
+        names.push(format!("raw({:?} {:?})", fg, left).to_lowercase());
+    }
+    names.join(" ")
+}
+
+/// Style runs, one line each: `row  x0..x1  roles`. Cells with the default style are left out.
+pub fn style_dump(buf: &Buffer, theme: Theme) -> String {
     let mut out = String::new();
     for y in 0..buf.area.height {
         let mut x = 0;
@@ -324,23 +389,8 @@ pub fn style_dump(buf: &Buffer) -> String {
                 e += 1;
             }
             if !plain {
-                let mods: Vec<&str> = [
-                    (Modifier::BOLD, "bold"),
-                    (Modifier::DIM, "dim"),
-                    (Modifier::REVERSED, "reverse"),
-                    (Modifier::UNDERLINED, "underline"),
-                    (Modifier::CROSSED_OUT, "strike"),
-                ]
-                .iter()
-                .filter(|(m, _)| c.modifier.contains(*m))
-                .map(|(_, n)| *n)
-                .collect();
-                let fg = if c.fg == Color::Reset {
-                    String::new()
-                } else {
-                    format!("{:?}", c.fg).to_lowercase()
-                };
-                out.push_str(&format!("{y:>2} {x:>3}..{e:<3} {fg} {}\n", mods.join(" ")));
+                let roles = role_names(theme, c.fg, c.modifier);
+                out.push_str(&format!("{y:>2} {x:>3}..{e:<3} {roles}\n"));
             }
             x = e;
         }

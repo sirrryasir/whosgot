@@ -53,6 +53,28 @@ pub struct Frozen {
     pub state: u8,
 }
 
+/// How a running stop ends, for the footer countdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopKind {
+    /// A signal now, SIGKILL after the grace period.
+    Signal,
+    /// SIGKILL at once (force).
+    Kill,
+    /// The container engine stops it, killing it after the container grace period.
+    Container,
+    /// The container engine kills it at once (force).
+    ContainerKill,
+}
+
+/// A stop the user confirmed, from the moment `y` was pressed.
+#[derive(Debug, Clone, Copy)]
+pub struct Stopping {
+    pub since: Instant,
+    /// Until the forced step; zero when the stop is forced from the start.
+    pub grace: Duration,
+    pub kind: StopKind,
+}
+
 #[derive(Debug, Clone)]
 pub struct Row {
     pub doc: ListenerDoc,
@@ -60,8 +82,7 @@ pub struct Row {
     pub shown: bool,
     pub new_until: Option<Instant>,
     pub gone_at: Option<Instant>,
-    /// When a stop began and how long its grace period is.
-    pub stopping: Option<(Instant, Duration)>,
+    pub stopping: Option<Stopping>,
     pub frozen: Frozen,
     /// Other ports held by the same process.
     pub others: usize,

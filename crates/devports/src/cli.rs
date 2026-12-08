@@ -49,9 +49,13 @@ pub struct Global {
     /// Re-run the command through sudo, doas or UAC
     #[arg(long, global = true)]
     pub elevate: bool,
-    /// Set by the TUI when it restarts itself elevated: the id of the invoking user
+    /// Set by --elevate and the TUI's restart: the id of the invoking user
     #[arg(long, global = true, hide = true, value_name = "uid")]
     pub elevated_for: Option<u32>,
+    /// Set by --elevate and the TUI's restart: the invoking user's state directory (ledger,
+    /// leases, actions.log), so an elevated run does not use root's own
+    #[arg(long, global = true, hide = true, value_name = "path")]
+    pub state_dir: Option<PathBuf>,
     /// Only results, no notes
     #[arg(short, long, global = true)]
     pub quiet: bool,
@@ -68,6 +72,17 @@ pub enum ColorWhen {
     Auto,
     Always,
     Never,
+}
+
+impl ColorWhen {
+    /// `None` for auto: the environment and the terminal decide (spec 4.9).
+    pub fn flag(self) -> Option<bool> {
+        match self {
+            ColorWhen::Auto => None,
+            ColorWhen::Always => Some(true),
+            ColorWhen::Never => Some(false),
+        }
+    }
 }
 
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -336,7 +351,7 @@ pub struct FindFreeArgs {
     #[arg(long)]
     pub contiguous: bool,
     /// A random free port in the range instead of the lowest
-    #[arg(long)]
+    #[arg(long, conflicts_with = "contiguous")]
     pub random: bool,
     /// Record an advisory lease (max 1h); without a value, the config default
     #[arg(long, num_args = 0..=1, default_missing_value = "", value_name = "duration")]
@@ -503,5 +518,9 @@ pub enum Command {
     Version,
     /// Internal: send CTRL_BREAK to a console process (Windows)
     #[command(name = "__ctrl", hide = true)]
-    Ctrl { pid: u32 },
+    Ctrl {
+        pid: u32,
+        /// Every process of the stop unit; the break is refused if anything else shares the console.
+        unit: Vec<u32>,
+    },
 }

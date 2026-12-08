@@ -14,6 +14,11 @@ pub(crate) trait Identity: Send {
     /// Start stamp of a live process; `None` when it is gone (a zombie counts as gone).
     fn start_raw(&self, pid: u32) -> Option<u64>;
     fn ppid(&self, pid: u32) -> Option<u32>;
+    /// Process group of a live process.
+    fn pgid(&self, pid: u32) -> Option<u32> {
+        let p = Pid::from_raw(i32::try_from(pid).ok()?)?;
+        Some(getpgid(Some(p)).ok()?.as_raw_nonzero().get().unsigned_abs())
+    }
     /// Signal through a handle that cannot hit a reused pid, after verifying `expect`.
     /// `None` when the OS has no such call; the caller then re-checks and uses `kill`.
     fn handle_signal(&self, _t: &ProcKey, _sig: Sig) -> Option<Result<(), ActionError>> {
@@ -115,15 +120,7 @@ impl<I: Identity> Actuator for UnixActuator<I> {
         self.refuse_pid(pgid)?;
         // Refuse the group of devports and of every ancestor (the shell job devports runs in).
         let mine = self.protected_pids();
-        let group_of = |pid: u32| {
-            i32::try_from(pid)
-                .ok()
-                .and_then(Pid::from_raw)
-                .and_then(|p| getpgid(Some(p)).ok())
-                .map(Pid::as_raw_nonzero)
-                .map(|n| n.get() as u32)
-        };
-        if mine.iter().any(|p| group_of(*p) == Some(pgid)) {
+        if mine.iter().any(|p| self.id.pgid(*p) == Some(pgid)) {
             return Err(ActionError::Refused(
                 "the process group of devports or an ancestor is never signalled".into(),
             ));
@@ -134,7 +131,10 @@ impl<I: Identity> Actuator for UnixActuator<I> {
         // resolves the group from the pinned process.
         let pin = self.id.pin(leader.pid)?;
         self.verify(leader)?;
-        if group_of(leader.pid) != Some(pgid) {
+        // The group is checked again as the last step before each send: the leader may call
+        // setpgid at any time, and the kernel signals whatever group it is in then.
+        let in_group = || self.id.pgid(leader.pid) == Some(pgid);
+        if !in_group() {
             return Err(ActionError::IdentityChanged);
         }
         if let Some(r) = pin
@@ -146,6 +146,9 @@ impl<I: Identity> Actuator for UnixActuator<I> {
         // shortcut: older kernels and macOS only have killpg, which takes a bare group number.
         // If the leader exits and its pid and group are recycled between the checks above and
         // this call, the new group is signalled. Upgrade when kernels before 6.9 are dropped.
+        if !in_group() {
+            return Err(ActionError::IdentityChanged);
+        }
         let g = i32::try_from(pgid)
             .ok()
             .and_then(Pid::from_raw)
@@ -153,7 +156,7 @@ impl<I: Identity> Actuator for UnixActuator<I> {
         kill_process_group(g, sig(s)).map_err(map_errno)
     }
 
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError> {
+    fn close_gracefully(&mut self, target: &ProcKey, _: &[ProcKey]) -> Result<(), ActionError> {
         self.signal(target, Signal::Term)
     }
 
@@ -196,5 +199,71 @@ impl<I: Identity> Actuator for UnixActuator<I> {
 
     fn can_bind(&mut self, proto: Protocol, port: u16) -> bool {
         crate::can_bind(proto, port)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    /// A leader whose process group answers from a script, one entry per question.
+    struct Scripted {
+        leader: u32,
+        groups: Mutex<Vec<Option<u32>>>,
+    }
+
+    impl Identity for Scripted {
+        fn start_raw(&self, pid: u32) -> Option<u64> {
+            (pid == self.leader).then_some(7)
+        }
+        fn ppid(&self, _: u32) -> Option<u32> {
+            None
+        }
+        fn pgid(&self, pid: u32) -> Option<u32> {
+            if pid != self.leader {
+                return Some(1);
+            }
+            let mut g = self.groups.lock().unwrap_or_else(|e| e.into_inner());
+            if g.is_empty() { None } else { g.remove(0) }
+        }
+    }
+
+    /// No real group has this number, so a wrong send could not reach anything.
+    const NO_SUCH_GROUP: u32 = i32::MAX as u32;
+
+    /// The leader moves to another group (setpgid) after the first check: the second check,
+    /// right before killpg, refuses instead of signalling.
+    #[test]
+    fn stop_group_rechecks_the_group_right_before_sending() {
+        let leader = ProcKey {
+            pid: NO_SUCH_GROUP,
+            start_raw: 7,
+        };
+        let mut a = UnixActuator::new(Scripted {
+            leader: leader.pid,
+            groups: Mutex::new(vec![Some(NO_SUCH_GROUP), Some(NO_SUCH_GROUP - 1)]),
+        });
+        assert_eq!(
+            a.signal_group(NO_SUCH_GROUP, &leader, Signal::Term),
+            Err(ActionError::IdentityChanged)
+        );
+    }
+
+    /// Without a change the send happens, and a group that does not exist is reported gone.
+    #[test]
+    fn stop_group_sends_when_the_group_holds() {
+        let leader = ProcKey {
+            pid: NO_SUCH_GROUP,
+            start_raw: 7,
+        };
+        let mut a = UnixActuator::new(Scripted {
+            leader: leader.pid,
+            groups: Mutex::new(vec![Some(NO_SUCH_GROUP); 2]),
+        });
+        assert_eq!(
+            a.signal_group(NO_SUCH_GROUP, &leader, Signal::Term),
+            Err(ActionError::NotFound)
+        );
     }
 }

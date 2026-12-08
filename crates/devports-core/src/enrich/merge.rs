@@ -14,7 +14,12 @@ use super::exposure::bind_scope;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Owner {
     Proc(ProcKey),
-    Uid(Option<u32>),
+    /// No holder process is known. `vanished`: the OS named holders, but none of them was in
+    /// the process list (they exited between the socket and process reads).
+    Uid {
+        uid: Option<u32>,
+        vanished: bool,
+    },
 }
 
 type Sock<'a> = (&'a RawSocket, Vec<ProcKey>);
@@ -29,9 +34,13 @@ pub fn merge(raw: &RawSnapshot) -> (Vec<Listener>, Vec<Process>) {
             .iter()
             .filter_map(|pid| by_pid.get(pid).map(|p| p.key()))
             .collect();
+        // Holder pids missing from the process list are dropped: they are gone.
         let owner = match primary(&holders, &by_pid) {
             Some(k) => Owner::Proc(k),
-            None => Owner::Uid(s.uid),
+            None => Owner::Uid {
+                uid: s.uid,
+                vanished: !s.holders.is_empty(),
+            },
         };
         groups
             .entry((s.protocol, s.local.port(), owner))
@@ -63,9 +72,10 @@ fn primary(holders: &[ProcKey], by_pid: &HashMap<u32, &RawProcess>) -> Option<Pr
             .all(|o| is_ancestor(c.pid, o.pid, by_pid))
     });
     ancestor_of_all.copied().or_else(|| {
+        // An unknown start time sorts after every known one: it is not evidence of age.
         holders.iter().copied().min_by_key(|k| {
             let started = by_pid.get(&k.pid).and_then(|p| p.started_at);
-            (started, k.start_raw, k.pid)
+            (started.is_none(), started, k.start_raw, k.pid)
         })
     })
 }
@@ -98,7 +108,7 @@ fn build(
         .collect();
     let primary = match owner {
         Owner::Proc(k) => Some(*k),
-        Owner::Uid(_) => None,
+        Owner::Uid { .. } => None,
     };
     if let Some(p) = primary {
         holders.retain(|k| *k != p);
@@ -134,12 +144,14 @@ fn build(
                 .map(|p| p.restricted.clone())
                 .unwrap_or_default(),
         ),
-        Owner::Uid(u) => (
+        Owner::Uid { uid: u, vanished } => (
             ListenerId::owner_unknown(proto, port, *u),
             Restricted {
                 is_restricted: true,
                 missing: vec![Field::Holders],
-                cause: Some(if u.is_some() && *u != raw.host.uid {
+                cause: Some(if *vanished {
+                    RestrictCause::Vanished
+                } else if u.is_some() && *u != raw.host.uid {
                     RestrictCause::OtherUser
                 } else {
                     RestrictCause::Unsupported

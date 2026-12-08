@@ -24,8 +24,9 @@ pub fn ephemeral_start(os: &str) -> u16 {
 
 const SYSTEM_PORTS: &[u16] = &[22, 53, 68, 123, 631, 5353];
 
+/// Whole-word, case-insensitive match on the process name or the executable's base name.
 fn matches(m: &ToolMatcher, p: &Process) -> bool {
-    let name = norm(&p.name);
+    let name = norm(p.name.rsplit(['/', '\\']).next().unwrap_or(&p.name));
     let exe = p
         .exe
         .as_ref()
@@ -45,8 +46,14 @@ fn system_account(l: &Listener, p: Option<&Process>) -> bool {
 }
 
 /// The holder or an ancestor is a tool, reaching it without leaving through a boundary.
-fn under_tool(p: Option<&Process>, chain: &ChainRules<'_>) -> bool {
-    for q in p.into_iter().chain(chain.ancestors.iter().copied()) {
+/// `self_only`: only the holder itself counts.
+fn under_tool(p: Option<&Process>, chain: &ChainRules<'_>, self_only: bool) -> bool {
+    let ancestors = chain
+        .ancestors
+        .iter()
+        .copied()
+        .take(if self_only { 0 } else { usize::MAX });
+    for q in p.into_iter().chain(ancestors) {
         if chain.matchers.iter().any(|m| matches(m, q)) {
             return true;
         }
@@ -65,7 +72,9 @@ pub fn classify(l: &Listener, p: Option<&Process>, chain: &ChainRules<'_>) -> (C
         Category::Tunnel
     } else if fw_kind.is_none()
         && (l.port >= chain.ephemeral_from || l.project.is_none())
-        && under_tool(p, chain)
+        // Spec 3.12: tool helpers are typically on ephemeral ports. On a fixed port only the
+        // tool's own process counts; something it started there is shown.
+        && under_tool(p, chain, l.port < chain.ephemeral_from)
     {
         Category::ToolInternal
     } else if matches!(

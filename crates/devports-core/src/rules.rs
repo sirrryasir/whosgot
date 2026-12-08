@@ -178,7 +178,8 @@ pub struct Rules {
     pub builtin_error: Option<String>,
 }
 
-/// What stays protected when the embedded list cannot be read (spec 9.6 minimum).
+/// What stays protected when the embedded list cannot be read: every name in
+/// `rules/protected.toml` plus a few more (a test keeps it a superset).
 const FALLBACK_PROTECTED: &[&str] = &[
     "init",
     "systemd",
@@ -191,6 +192,14 @@ const FALLBACK_PROTECTED: &[&str] = &[
     "com.docker.backend",
     "xorg",
     "xwayland",
+    "wayland",
+    "gnome-shell",
+    "kwin_wayland",
+    "kwin_x11",
+    "mutter",
+    "sway",
+    "hyprland",
+    "weston",
     "gdm",
     "sddm",
     "lightdm",
@@ -393,7 +402,20 @@ impl Rules {
             put(&mut self.frameworks, r, |r| &r.id);
         }
         for r in user.origins {
-            self.tool_internal.extend(tool_matcher(&r));
+            // The replaced rule's tool matcher goes with it; the new one is added once.
+            let old = self
+                .origins
+                .iter()
+                .find(|o| o.id == r.id)
+                .and_then(tool_matcher);
+            if let Some(i) = old.and_then(|m| self.tool_internal.iter().position(|t| *t == m)) {
+                self.tool_internal.remove(i);
+            }
+            if let Some(m) = tool_matcher(&r)
+                && !self.tool_internal.contains(&m)
+            {
+                self.tool_internal.push(m);
+            }
             put(&mut self.origins, r, |r| &r.id);
         }
         Ok(())

@@ -101,6 +101,7 @@ pub fn run(raw: &RawSnapshot, ctx: &mut EnrichContext<'_>) -> Snapshot {
     ctx.caches
         .project
         .set_extra_markers(&ctx.config.project_markers.add);
+    ctx.caches.project.next_refresh();
 
     let mut projects: BTreeMap<String, Project> = BTreeMap::new();
     for l in &mut listeners {
@@ -147,6 +148,7 @@ pub fn run(raw: &RawSnapshot, ctx: &mut EnrichContext<'_>) -> Snapshot {
             }
             _ => proc.and_then(|p| framework::detect(p, project, None, ctx.rules)),
         };
+        l.framework = framework::check_forward(l.framework.take(), proc, l.port);
         l.url = framework::guess_url(
             l.port,
             l.protocol == Protocol::Tcp,

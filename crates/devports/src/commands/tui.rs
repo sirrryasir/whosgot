@@ -1,9 +1,8 @@
 //! No arguments on a terminal: the interactive port manager (spec section 4).
 
-use devports_tui::{Exit, HttpProbe, ProbeReply, TuiOptions, ViewMode, color_enabled};
+use devports_tui::{Exit, HttpProbe, ProbeReply, TuiOptions, ViewMode, color_from_env};
 
 use super::{Ctx, Outcome};
-use crate::cli::ColorWhen;
 
 /// UTF-8 unless the locale says otherwise (spec 4.8).
 fn utf8_locale() -> bool {
@@ -34,7 +33,9 @@ fn http_probe() -> HttpProbe {
 }
 
 pub fn run(ctx: &Ctx) -> Outcome {
-    let config = ctx.config_lenient();
+    // A broken file must not drop the [protect] list silently: the fallback refuses every
+    // stop, and the reason is shown inside the UI rather than before the alternate screen.
+    let (config, config_error) = ctx.config_or_fallback();
     let ui = &config.ui;
     let ascii = ctx.g.ascii
         || match ui.get("ascii").and_then(toml::Value::as_str) {
@@ -42,18 +43,8 @@ pub fn run(ctx: &Ctx) -> Outcome {
             Some("never") => false,
             _ => !utf8_locale(),
         };
-    let flag = match ctx.g.color {
-        ColorWhen::Always => Some(true),
-        ColorWhen::Never => Some(false),
-        ColorWhen::Auto => None,
-    };
-    let env = |k: &str| std::env::var(k).ok();
-    let color = color_enabled(
-        flag,
-        env("NO_COLOR").as_deref(),
-        env("TERM").as_deref(),
-        env("CLICOLOR_FORCE").as_deref(),
-    );
+    // The TUI runs on a terminal only; the rules are the CLI's (spec 4.9).
+    let color = color_from_env(ctx.g.color.flag(), true);
     let opts = TuiOptions {
         ascii,
         color,
@@ -78,20 +69,30 @@ pub fn run(ctx: &Ctx) -> Outcome {
             .map_or_else(|| "(none)".into(), |p| p.display().to_string()),
         version: env!("CARGO_PKG_VERSION").into(),
         http_probe: Some(http_probe()),
+        config_error,
+        log_path: ctx.state_dir().map(|d| d.join("tui.log")),
     };
+    // Stops run on their own engine, so the list keeps refreshing during a grace period.
+    let stopper = ctx.engine(config.clone())?;
     let engine = ctx.engine(config)?;
-    match devports_tui::run(engine, opts).map_err(crate::error::CliError::unexpected)? {
+    match devports_tui::run(engine, stopper, opts).map_err(crate::error::CliError::unexpected)? {
         Exit::Quit => Ok(0),
         Exit::Signal(sig) => Ok(128 + sig),
         // The terminal is back to normal: run again with elevated rights and wait for it.
         Exit::Elevate => {
             let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-            // The invoking user's file, wherever it came from (flag, env or default).
-            let config =
-                ctx.g.config.clone().or_else(|| {
-                    devports_core::config::Config::default_path().filter(|p| p.exists())
-                });
-            crate::elevate::rerun_tui(&args, devports_sys::host_info().uid, config.as_deref())
+            // The invoking user's config file and state directory, wherever they came from
+            // (flag, env or default): config, theme, ledger and leases stay theirs (spec 4.12).
+            let config = crate::elevate::invoking_config(ctx.g.config.as_deref());
+            let state = ctx.state_dir();
+            crate::elevate::rerun_tui(
+                &args,
+                &crate::elevate::Invoker {
+                    uid: devports_sys::host_info().uid,
+                    config: config.as_deref(),
+                    state_dir: state.as_deref(),
+                },
+            )
         }
     }
 }

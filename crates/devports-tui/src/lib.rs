@@ -4,6 +4,7 @@
 mod app;
 mod input;
 mod keymap;
+mod launch;
 mod signals;
 mod state;
 mod theme;
@@ -11,7 +12,10 @@ mod views;
 mod worker;
 
 use std::io::{Write, stdout};
-use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{
@@ -26,9 +30,11 @@ use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
 pub use app::{App, Command, Event, HttpProbe, ProbeReply, TuiOptions};
-pub use state::ViewMode;
-pub use theme::{Role, Theme, color_enabled};
+pub use launch::open_browser;
+pub use state::{ViewMode, exposure_rank, state_rank};
+pub use theme::{Role, Theme, color_enabled, color_from_env};
 pub use views::{MIN_HEIGHT, MIN_WIDTH, draw, render};
+pub use worker::stop_hint;
 
 use worker::Request;
 
@@ -82,33 +88,66 @@ fn base64(data: &[u8]) -> String {
     out
 }
 
-/// Clipboard through the terminal (OSC 52).
-fn copy(text: &str) {
+/// Clipboard through the terminal (OSC 52), and the platform tool for terminals that ignore it.
+fn copy(text: &str, wsl: bool) {
     let mut out = stdout();
     let _ = write!(out, "\x1b]52;c;{}\x07", base64(text.as_bytes()));
     let _ = out.flush();
+    launch::copy_with_tool(text, wsl);
 }
 
-/// Opens an http(s) URL in the default browser; anything else is ignored.
-fn open_url(url: &str) {
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return;
+type Hook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Sync + Send + 'static>;
+
+/// Our panic hook for the life of `run` (spec 9.5): restore the terminal, write the panic and a
+/// backtrace to the log file, print one line naming it. Dropping it puts the previous hook back.
+struct PanicHook {
+    prev: Arc<Hook>,
+}
+
+impl PanicHook {
+    fn install(log: Option<PathBuf>) -> Self {
+        let prev: Arc<Hook> = Arc::new(std::panic::take_hook());
+        let chained = Arc::clone(&prev);
+        std::panic::set_hook(Box::new(move |info| {
+            restore();
+            match log.as_deref().filter(|p| write_panic(p, info).is_ok()) {
+                Some(p) => eprintln!(
+                    "devports stopped on an internal error. Details are in {}",
+                    p.display()
+                ),
+                None => chained(info),
+            }
+        }));
+        Self { prev }
     }
-    let mut cmd = if cfg!(target_os = "macos") {
-        std::process::Command::new("open")
-    } else if cfg!(windows) {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/c", "start", ""]);
-        c
-    } else {
-        std::process::Command::new("xdg-open")
-    };
-    let _ = cmd
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
+}
+
+impl Drop for PanicHook {
+    fn drop(&mut self) {
+        // The hook cannot change while this thread panics; the process is ending then anyway.
+        if std::thread::panicking() {
+            return;
+        }
+        drop(std::panic::take_hook());
+        let prev = Arc::clone(&self.prev);
+        std::panic::set_hook(Box::new(move |info| prev(info)));
+    }
+}
+
+fn write_panic(path: &Path, info: &std::panic::PanicHookInfo<'_>) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
+    let when = humantime::format_rfc3339_seconds(std::time::SystemTime::now());
+    writeln!(
+        f,
+        "{when} panic: {info}\n{}",
+        std::backtrace::Backtrace::force_capture()
+    )
 }
 
 /// Why `run` returned. The terminal is already restored in every case.
@@ -157,14 +196,11 @@ fn worker_failure(worker: std::thread::JoinHandle<()>) -> anyhow::Error {
     }
 }
 
-/// Runs the TUI until the user quits. The engine moves to its own thread.
-pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        restore();
-        hook(info);
-    }));
-    let _guard = Guard::enter(opts.mouse)?;
+/// Runs the TUI until the user quits. `engine` moves to the refresh thread and `stopper`, a
+/// second engine on the same config, to the stop thread.
+pub fn run(engine: Engine, stopper: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
+    let _hook = PanicHook::install(opts.log_path.clone());
+    let guard = Guard::enter(opts.mouse)?;
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout()))?;
     let (tx, rx) = channel::<Event>();
     let _signals = signals::watch(tx.clone());
@@ -180,7 +216,7 @@ pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
     });
     let refresh = opts.refresh;
     let probe = opts.http_probe.clone();
-    let (req, worker) = worker::spawn(engine, refresh, probe, tx);
+    let (req, worker, stops) = worker::spawn(engine, stopper, refresh, probe, tx);
     let mut app = App::new(opts);
     let (w, h) = crossterm::terminal::size()?;
     app.handle(Event::Resize(w, h));
@@ -190,6 +226,7 @@ pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
         if worker.is_finished() {
             return Err(worker_failure(worker));
         }
+        // Nothing is drawn while the terminal is unfocused; the next focus catches up (4.11).
         if app.take_dirty() {
             crossterm::execute!(stdout(), BeginSynchronizedUpdate)?;
             terminal.draw(|f| render(&app, f))?;
@@ -221,6 +258,8 @@ pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
                     exit = Exit::Elevate;
                     running = false;
                 }
+                // Windows has no job control: leaving and re-entering the screen would only flicker.
+                Command::Suspend if cfg!(windows) => {}
                 Command::Suspend => {
                     suspend(&mut terminal, app.mouse)?;
                     let (w, h) = crossterm::terminal::size()?;
@@ -229,8 +268,12 @@ pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
                 Command::ExecuteStop(p) => drop(req.send(Request::ExecuteStop(p))),
                 Command::Pause(p) => drop(req.send(Request::Pause(p))),
                 Command::Slow(s) => drop(req.send(Request::Slow(s))),
-                Command::Open(u) => open_url(&u),
-                Command::Copy(t) => copy(&t),
+                Command::Open(u) => {
+                    if let Err(e) = open_browser(&u, app.host.wsl.is_some()) {
+                        app.warn(format!("{e} Open {u} yourself."));
+                    }
+                }
+                Command::Copy(t) => copy(&t, app.host.wsl.is_some()),
                 Command::Mouse(on) => {
                     if on {
                         crossterm::execute!(stdout(), EnableMouseCapture)?;
@@ -241,9 +284,28 @@ pub fn run(engine: Engine, opts: TuiOptions) -> anyhow::Result<Exit> {
             }
         }
     }
+    // The terminal goes back first, so nothing below can leave it in raw mode.
+    drop(guard);
+    stops.interrupt.store(true, Ordering::SeqCst);
     let _ = req.send(Request::Quit);
-    let _ = worker.join();
-    Ok(exit)
+    if stops.busy.load(Ordering::SeqCst) {
+        eprintln!("Finishing the stop that is running. Press ctrl-c again to leave now.");
+    }
+    Ok(shutdown(&rx, [worker, stops.handle]).unwrap_or(exit))
+}
+
+/// Waits for the threads to end. A second termination signal ends the wait at once: its exit
+/// is returned, and the threads die with the process.
+fn shutdown(rx: &Receiver<Event>, threads: [std::thread::JoinHandle<()>; 2]) -> Option<Exit> {
+    while threads.iter().any(|t| !t.is_finished()) {
+        if let Ok(Event::Signal(sig)) = rx.recv_timeout(Duration::from_millis(50)) {
+            return Some(Exit::Signal(sig));
+        }
+    }
+    for t in threads {
+        let _ = t.join();
+    }
+    None
 }
 
 #[cfg(test)]

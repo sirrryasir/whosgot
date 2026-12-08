@@ -264,7 +264,11 @@ fn colour_roles() {
     h.key(' ');
     let buf = render_buf(&h.app, 100, 30);
     assert!(has_colour(&buf));
-    assert_snapshot!(format!("{}\n{}", buf_text(&buf), style_dump(&buf)));
+    assert_snapshot!(format!(
+        "{}\n{}",
+        buf_text(&buf),
+        style_dump(&buf, h.app.theme)
+    ));
 }
 
 #[test]
@@ -272,12 +276,13 @@ fn no_color_leaves_only_modifiers() {
     // The rule the binary applies to its own colour option.
     assert!(!color_enabled(
         None,
+        true,
         Some("1"),
         Some("xterm-256color"),
         None
     ));
     let o = TuiOptions {
-        color: color_enabled(None, Some("1"), Some("xterm-256color"), None),
+        color: color_enabled(None, true, Some("1"), Some("xterm-256color"), None),
         ..opts()
     };
     let mut h = H::with("laptop", (100, 30), o, true);
@@ -286,8 +291,8 @@ fn no_color_leaves_only_modifiers() {
     let buf = render_buf(&h.app, 100, 30);
     assert!(!has_colour(&buf), "NO_COLOR left a colour on screen");
     // The cursor row is still marked by reverse video and the state still has a word.
-    let dump = style_dump(&buf);
-    assert!(dump.contains("reverse"));
+    let dump = style_dump(&buf, h.app.theme);
+    assert!(dump.contains("selected"));
     assert!(buf_text(&buf).contains("active"));
     assert_snapshot!(dump);
 }
@@ -298,4 +303,26 @@ fn restricted_row_is_dim_with_marker_and_stopping_row_says_so() {
     h.key('a');
     let t = h.text();
     assert!(t.contains('\u{2298}'), "{t}");
+}
+
+#[test]
+fn filter_matches_are_underlined() {
+    let mut h = H::with("laptop", (100, 30), opts(), true);
+    h.key('/');
+    for c in "shp".chars() {
+        h.key(c);
+    }
+    let buf = render_buf(&h.app, 100, 30);
+    let dump = style_dump(&buf, h.app.theme);
+    assert!(dump.contains("match"), "{dump}");
+    // `s`, `h` and `p` of the project name are marked, not the whole cell.
+    let marked = (0..buf.area.width)
+        .flat_map(|x| (2..buf.area.height).map(move |y| (x, y)))
+        .filter(|p| {
+            buf[*p]
+                .modifier
+                .contains(ratatui::style::Modifier::UNDERLINED)
+        })
+        .count();
+    assert!(marked >= 3 && marked % 3 == 0, "{dump}");
 }

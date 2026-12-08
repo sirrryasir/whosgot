@@ -1,6 +1,5 @@
 ---
 source: crates/devports-core/tests/golden.rs
-assertion_line: 42
 expression: doc(name)
 ---
 {
@@ -25,7 +24,7 @@ expression: doc(name)
     "hidden": 0,
     "stale": 0,
     "exposed": 1,
-    "restricted": 2
+    "restricted": 0
   },
   "listeners": [
     {

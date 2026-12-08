@@ -5,6 +5,17 @@ use std::sync::mpsc::Sender;
 
 use crate::app::Event;
 
+/// A Windows console event as the Unix signal number the exit code is built from (128 + n):
+/// ctrl-c and ctrl-break are SIGINT (exit 130), closing the console, logoff and shutdown are
+/// SIGHUP (exit 129).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn console_signal(kind: u32) -> i32 {
+    match kind {
+        0 | 1 => 2,
+        _ => 1,
+    }
+}
+
 #[cfg(unix)]
 mod imp {
     use std::sync::Arc;
@@ -102,7 +113,7 @@ mod imp {
         if let Ok(g) = TX.lock()
             && let Some(tx) = g.as_ref()
         {
-            let _ = tx.send(Event::Signal(kind as i32));
+            let _ = tx.send(Event::Signal(super::console_signal(kind)));
         }
         1
     }
@@ -137,3 +148,16 @@ mod imp {
 }
 
 pub use imp::{suspend, watch};
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn console_events_exit_like_their_unix_signals() {
+        // CTRL_C_EVENT, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+        let codes: Vec<i32> = [0, 1, 2, 5, 6]
+            .into_iter()
+            .map(|k| 128 + super::console_signal(k))
+            .collect();
+        assert_eq!(codes, [130, 130, 129, 129, 129]);
+    }
+}

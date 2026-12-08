@@ -726,6 +726,21 @@ fn shell_wrappers_are_not_interactive() {
     assert!(!b("/bin/bash", &["bash", "-lc", "x"]) && !b("/bin/zsh", &["zsh", "-ic", "x"]));
     assert!(b("/bin/bash", &["bash", "--rcfile", "x"]) && b("/bin/bash", &["bash", "-norc"]));
     assert!(b("/bin/bash", &["bash", "-l"]));
+    // Option values are skipped, not read as the end of the options.
+    assert!(!b(
+        "/usr/bin/pwsh",
+        &["pwsh", "-ExecutionPolicy", "Bypass", "-File", "x.ps1"]
+    ));
+    assert!(b("/usr/bin/pwsh", &["pwsh", "-ExecutionPolicy", "Bypass"]));
+    assert!(!b(
+        "/usr/bin/pwsh",
+        &["pwsh", "-NoProfile", "/home/dev/x.ps1"]
+    ));
+    assert!(b("/usr/bin/pwsh", &["pwsh", "-NoExit", "-Command", "x"]));
+    assert!(b("C:\\Windows\\cmd.exe", &["cmd.exe", "/k", "x"]));
+    assert!(!b("/bin/bash", &["bash", "-o", "pipefail", "-c", "x"]));
+    assert!(!b("/bin/bash", &["bash", "--rcfile", "r", "-c", "x"]));
+    assert!(b("/bin/bash", &["bash", "-o", "vi"]));
 }
 
 #[test]
@@ -748,4 +763,65 @@ fn marker_values_are_never_serialised() {
             && !json.contains("secret-value-123")
             && !json.contains("marker_values")
     );
+}
+
+/// Cases for the VS Code forks, weak CI markers and confidence caps must all be exact, not
+/// only inside the corpus' 90 percent.
+#[test]
+fn fork_ci_and_confidence_cases_are_exact() {
+    let rules = Rules::builtin();
+    let strict = |c: &OrCase| {
+        ["windsurf", "vscodium"].contains(&c.expect.as_str())
+            || c.not.iter().any(|n| n == "ci" || n == "gemini-cli")
+            || (c.expect == "codex" && !c.chain.is_empty())
+    };
+    let cases: Vec<OrCase> = or_cases().into_iter().filter(strict).collect();
+    assert!(cases.len() >= 8, "{}", cases.len());
+    for c in &cases {
+        let o = run_or(c, &rules);
+        let id = o.id.clone().unwrap_or_else(|| "none".into());
+        assert_eq!(id, c.expect, "{:?}", c.env);
+        assert!(c.confidence.is_none_or(|w| o.confidence == w), "{id}");
+        assert!(!c.not.contains(&id));
+    }
+}
+#[test]
+fn fallback_protected_list_covers_the_builtin_file() {
+    let file = Rules::try_builtin().unwrap().protected;
+    let fallback = Rules::fail_closed("x").protected;
+    for n in &file {
+        assert!(
+            fallback.contains(n),
+            "{n} is missing from FALLBACK_PROTECTED"
+        );
+    }
+}
+
+#[test]
+fn merge_user_replaces_tool_matchers_without_stale_or_duplicate_entries() {
+    let mut rules = Rules::builtin();
+    let count = |r: &Rules, name: &str| {
+        r.tool_internal
+            .iter()
+            .filter(|t| t.names.iter().any(|n| n == name))
+            .count()
+    };
+    assert_eq!(count(&rules, "code"), 1);
+    let n = rules.tool_internal.len();
+    // Replacing vscode with a non-tool rule drops its matcher.
+    let f: RulesFile = toml::from_str(
+        "[[origin]]\nid = \"vscode\"\nname = \"VS Code\"\nkind = \"ide\"\nexe = [\"code\"]",
+    )
+    .unwrap();
+    rules.merge_user(f).unwrap();
+    assert_eq!(count(&rules, "code"), 0);
+    assert_eq!(rules.tool_internal.len(), n - 1);
+    // The same tool rule twice is one matcher.
+    let tool =
+        "[[origin]]\nid = \"t\"\nname = \"T\"\nkind = \"agent\"\ntool = true\nexe = [\"tooly\"]\n";
+    let f: RulesFile = toml::from_str(&format!("{tool}{tool}")).unwrap();
+    rules.merge_user(f).unwrap();
+    let f: RulesFile = toml::from_str(tool).unwrap();
+    rules.merge_user(f).unwrap();
+    assert_eq!(count(&rules, "tooly"), 1);
 }

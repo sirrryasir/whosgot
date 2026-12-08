@@ -13,12 +13,17 @@ use crate::listeners_probe::Procs;
 
 pub(crate) struct SysinfoProcs {
     sys: Option<System>,
+    /// This user, to tell a refusal by another user from a protected process of this user.
+    me_uid: Option<u32>,
+    me_user: Option<String>,
 }
 
 impl SysinfoProcs {
     pub fn new() -> Self {
         Self {
             sys: System::new().ok(),
+            me_uid: crate::os::uid(),
+            me_user: crate::os::user(),
         }
     }
 }
@@ -74,31 +79,28 @@ fn basic(pid: &Pid, p: &Process) -> RawProcess {
     }
 }
 
-/// Whether a process with this pid exists, whether or not it can be queried.
+/// One process refreshed in `sys`, which the caller keeps between calls.
 #[cfg(windows)]
-pub(crate) fn exists(pid: u32) -> bool {
-    let Ok(mut sys) = System::new() else {
-        return false;
-    };
+fn one(sys: &mut System, pid: u32) -> Option<&Process> {
     let id = Pid::from_u32(pid);
     sys.refresh_processes_specifics(
         ProcessesToUpdate::Some(&[id]),
         true,
         ProcessRefreshKind::nothing(),
     );
-    sys.process(id).is_some()
+    sys.process(id)
+}
+
+/// Whether a process with this pid exists, whether or not it can be queried. `None` when the
+/// process table cannot be read at all (unknown, never "gone").
+#[cfg(windows)]
+pub(crate) fn exists(sys: Option<&mut System>, pid: u32) -> Option<bool> {
+    Some(one(sys?, pid).is_some())
 }
 
 #[cfg(windows)]
-pub(crate) fn ppid(pid: u32) -> Option<u32> {
-    let mut sys = System::new().ok()?;
-    let id = Pid::from_u32(pid);
-    sys.refresh_processes_specifics(
-        ProcessesToUpdate::Some(&[id]),
-        true,
-        ProcessRefreshKind::nothing(),
-    );
-    sys.process(id)?.parent().map(Pid::as_u32)
+pub(crate) fn ppid(sys: Option<&mut System>, pid: u32) -> Option<u32> {
+    one(sys?, pid)?.parent().map(Pid::as_u32)
 }
 
 impl Procs for SysinfoProcs {
@@ -170,13 +172,20 @@ impl Procs for SysinfoProcs {
         r.uid = id.as_deref().and_then(|u| u.parse().ok());
         if r.uid.is_none() {
             // Windows: the SID string, the same form as `HostInfo::user`.
-            r.user = id;
+            r.user = id.as_deref().and_then(crate::sid::parse);
         }
         r.rss_bytes = Some(p.memory());
         r.cpu_time = Some(Duration::from_millis(p.accumulated_cpu_time()));
         if !missing.is_empty() {
+            let mine = crate::sid::owner_is_me(
+                r.uid,
+                r.user.as_deref(),
+                self.me_uid,
+                self.me_user.as_deref(),
+            );
             r.restricted.is_restricted = true;
-            r.restricted.cause = Some(RestrictCause::OtherUser);
+            // Unknown owner: most likely another user's process, as before.
+            r.restricted.cause = Some(crate::refusal_cause(mine, RestrictCause::OtherUser));
             r.restricted.missing.extend(missing);
         }
         true

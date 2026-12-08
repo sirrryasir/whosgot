@@ -2,7 +2,7 @@ mod common;
 use common::*;
 use devports_core::enrich::exposure::{bind_scope, level};
 use devports_core::model::{Bind, BindScope, ExposureLevel};
-use devports_core::raw::{InterfaceKind, WslInfo};
+use devports_core::raw::{InterfaceKind, WslInfo, WslNetworking};
 
 fn ifaces() -> Vec<devports_core::raw::Interface> {
     vec![
@@ -90,9 +90,52 @@ fn wsl2_nat_wildcard_is_host_with_note() {
     let i = vec![iface("eth0", &["172.30.1.2"], None)];
     let wsl = WslInfo {
         version: 2,
-        mirrored: false,
+        distro: None,
+        networking: WslNetworking::Nat,
     };
     let e = level(&[wildcard()], &i, Some(&wsl));
     assert_eq!(e.level, ExposureLevel::Host);
     assert_eq!(e.notes.len(), 1);
+}
+#[test]
+fn wsl2_nat_does_not_lower_a_wider_specific_bind() {
+    let i = vec![iface("eth0", &["172.30.1.2", "8.8.4.4"], None)];
+    let wsl = WslInfo {
+        version: 2,
+        distro: None,
+        networking: WslNetworking::Nat,
+    };
+    let public = Bind {
+        address: "8.8.4.4".parse().unwrap(),
+        interface: None,
+        scope: BindScope::Public,
+        v6_only: None,
+    };
+    let e = level(&[wildcard(), public], &i, Some(&wsl));
+    assert_eq!(e.level, ExposureLevel::Public);
+}
+
+#[test]
+fn wildcard_with_no_interface_list_warns() {
+    use devports_core::config::Exposure as Cfg;
+    use devports_core::enrich::exposure::warn;
+    let e = level(&[wildcard()], &[], None);
+    assert!(warn(&e, &[wildcard()], &[], &Cfg::default()));
+    let never = Cfg {
+        warn_on: "never".into(),
+        ..Cfg::default()
+    };
+    assert!(!warn(&e, &[wildcard()], &[], &never));
+}
+
+#[test]
+fn overlap_follows_address_family() {
+    use devports_core::enrich::exposure::overlaps;
+    let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
+    assert!(overlaps(ip("0.0.0.0"), ip("127.0.0.1"), None));
+    assert!(!overlaps(ip("0.0.0.0"), ip("::1"), None));
+    assert!(!overlaps(ip("127.0.0.1"), ip("::1"), None));
+    assert!(overlaps(ip("127.0.0.1"), ip("::"), None));
+    assert!(!overlaps(ip("127.0.0.1"), ip("::"), Some(true)));
+    assert!(overlaps(ip("::"), ip("::1"), None));
 }

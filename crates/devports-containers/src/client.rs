@@ -2,7 +2,7 @@
 
 use crate::ContainerError;
 use bollard::Docker;
-use bollard::models::{ContainerSummary, PortSummary, PortSummaryTypeEnum};
+use bollard::models::{ContainerSummary, PortSummary, PortSummaryTypeEnum, SystemVersion};
 use bollard::query_parameters::{
     KillContainerOptionsBuilder, ListContainersOptionsBuilder, RestartContainerOptionsBuilder,
     StopContainerOptionsBuilder,
@@ -21,8 +21,17 @@ const LABEL_PREFIXES: [&str; 4] = [
     "io.kubernetes.",
 ];
 
-pub(crate) fn engine_kind(addr: &str) -> EngineKind {
-    if addr.contains("podman") {
+/// The engine as its `/version` answer names it. Podman lists a "Podman Engine" component
+/// (and often says so in the platform name); any other answer is a Docker-API engine. No
+/// answer at all is `Other`: the socket path is never taken as proof.
+pub(crate) fn kind_from_version(v: Option<&SystemVersion>) -> EngineKind {
+    let Some(v) = v else {
+        return EngineKind::Other;
+    };
+    let podman = |s: &str| s.to_ascii_lowercase().contains("podman");
+    let by_component = v.components.iter().flatten().any(|c| podman(&c.name));
+    let by_platform = v.platform.as_ref().is_some_and(|p| podman(&p.name));
+    if by_component || by_platform {
         EngineKind::Podman
     } else {
         EngineKind::Docker
@@ -81,7 +90,11 @@ fn compose(labels: &BTreeMap<String, String>) -> Option<Compose> {
     })
 }
 
-pub(crate) fn map_summary(s: ContainerSummary, endpoint: &str) -> Option<RawContainer> {
+pub(crate) fn map_summary(
+    s: ContainerSummary,
+    endpoint: &str,
+    engine: EngineKind,
+) -> Option<RawContainer> {
     let labels: BTreeMap<String, String> = s
         .labels
         .unwrap_or_default()
@@ -91,7 +104,7 @@ pub(crate) fn map_summary(s: ContainerSummary, endpoint: &str) -> Option<RawCont
     let created = s.created.unwrap_or(0).max(0) as u64;
     Some(RawContainer {
         id: ContainerId(s.id?),
-        engine: engine_kind(endpoint),
+        engine,
         endpoint: endpoint.to_string(),
         name: s
             .names
@@ -115,7 +128,8 @@ pub(crate) fn map_summary(s: ContainerSummary, endpoint: &str) -> Option<RawCont
 }
 
 /// `StartedAt` from inspect: RFC 3339 with `Z` or a `+hh:mm` / `-hh:mm` offset (Podman).
-/// The zero time `0001-01-01T00:00:00Z` (never started) is `None`.
+/// The zero time `0001-01-01T00:00:00Z` (never started) is `None`, and so is any value whose
+/// arithmetic would overflow (engine text is not trusted).
 fn parse_started(s: &str) -> Option<SystemTime> {
     let (date, rest) = s.split_once('T')?;
     let tz_at = rest.find(['Z', '+', '-'])?;
@@ -124,28 +138,43 @@ fn parse_started(s: &str) -> Option<SystemTime> {
         0
     } else {
         let sign = if tz.starts_with('-') { -1 } else { 1 };
-        let (oh, om) = tz[1..].split_once(':')?;
-        sign * (num(oh)? * 3600 + num(om)? * 60)
+        let (oh, om) = tz.get(1..)?.split_once(':')?;
+        sign * (num(oh)?
+            .checked_mul(3600)?
+            .checked_add(num(om)?.checked_mul(60)?)?)
     };
     let mut d = date.split('-');
     let (y, m, day) = (num(d.next()?)?, num(d.next()?)?, num(d.next()?)?);
     let (hms, frac) = clock.split_once('.').unwrap_or((clock, ""));
     let mut t = hms.split(':');
     let (h, mi, sec) = (num(t.next()?)?, num(t.next()?)?, num(t.next()?)?);
-    if !frac.chars().all(|c| c.is_ascii_digit()) {
+    if !frac.chars().all(|c| c.is_ascii_digit())
+        || !(1..=12).contains(&m)
+        || !(1..=31).contains(&day)
+        || h > 23
+        || mi > 59
+        || sec > 60
+    {
         return None;
     }
     let digits: String = frac.chars().chain("000000000".chars()).take(9).collect();
     let nanos = u32::try_from(num(&digits)?).ok()?;
-    // days from civil (Howard Hinnant)
-    let y = if m <= 2 { y - 1 } else { y };
+    // days from civil (Howard Hinnant); the year is the only unbounded input.
+    let y = if m <= 2 { y.checked_sub(1)? } else { y };
     let era = y.div_euclid(400);
-    let yoe = y - era * 400;
+    let yoe = y.checked_sub(era.checked_mul(400)?)?;
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let secs = u64::try_from(days * 86_400 + h * 3600 + mi * 60 + sec - offset).ok()?;
-    (days > 0).then(|| SystemTime::UNIX_EPOCH + Duration::new(secs, nanos))
+    let days = era
+        .checked_mul(146_097)?
+        .checked_add(doe)?
+        .checked_sub(719_468)?;
+    let secs = days
+        .checked_mul(86_400)?
+        .checked_add(h * 3600 + mi * 60 + sec)?
+        .checked_sub(offset)?;
+    let secs = u64::try_from(secs).ok()?;
+    (days > 0).then(|| SystemTime::UNIX_EPOCH.checked_add(Duration::new(secs, nanos)))?
 }
 
 fn num(s: &str) -> Option<i64> {
@@ -178,6 +207,7 @@ pub(crate) fn grace_secs(d: Duration) -> i32 {
 pub(crate) async fn list(
     docker: &Docker,
     endpoint: &str,
+    engine: EngineKind,
     deadline: Duration,
 ) -> Result<Vec<RawContainer>, ContainerError> {
     let start = Instant::now();
@@ -188,7 +218,7 @@ pub(crate) async fn list(
         .map_err(map_error)?;
     let mut out: Vec<RawContainer> = summaries
         .into_iter()
-        .filter_map(|s| map_summary(s, endpoint))
+        .filter_map(|s| map_summary(s, endpoint, engine))
         .collect();
     let budget = deadline.saturating_sub(start.elapsed()).min(deadline / 2);
     let mut set = tokio::task::JoinSet::new();
@@ -204,9 +234,12 @@ pub(crate) async fn list(
         });
     }
     let _ = tokio::time::timeout(budget, async {
-        while let Some(Ok((i, started, restart))) = set.join_next().await {
-            out[i].started_at = started;
-            out[i].restart_policy = restart;
+        // A task that panicked or was cancelled leaves its container unenriched; the rest go on.
+        while let Some(r) = set.join_next().await {
+            if let Ok((i, started, restart)) = r {
+                out[i].started_at = started;
+                out[i].restart_policy = restart;
+            }
         }
     })
     .await;
@@ -289,6 +322,34 @@ mod tests {
         assert_eq!(unix("0001-01-01T00:00:00Z"), None);
         assert_eq!(unix("2026-12-08T10:11:12.\u{e9}\u{e9}Z"), None);
         assert_eq!(unix("nope"), None);
+    }
+
+    #[test]
+    fn started_at_overflow_and_out_of_range_fields_are_none() {
+        assert_eq!(unix("99999999999999999-01-01T00:00:00Z"), None);
+        assert_eq!(unix("2026-12-08T10:11:12+99999999999999999:00"), None);
+        assert_eq!(unix("2026-13-08T10:11:12Z"), None);
+        assert_eq!(unix("2026-12-08T25:11:12Z"), None);
+        assert_eq!(unix("2026-12-08T10:11:12+"), None);
+    }
+
+    fn version(json: &str) -> SystemVersion {
+        serde_json::from_str(json).expect("version json")
+    }
+
+    #[test]
+    fn engine_kind_comes_from_the_version_answer_not_the_path() {
+        let podman = version(
+            r#"{"Platform":{"Name":"linux/amd64/fedora-40"},
+                "Components":[{"Name":"Podman Engine","Version":"5.2.0"}]}"#,
+        );
+        let docker = version(
+            r#"{"Platform":{"Name":"Docker Engine - Community"},
+                "Components":[{"Name":"Engine","Version":"27.3.1"}]}"#,
+        );
+        assert_eq!(kind_from_version(Some(&podman)), EngineKind::Podman);
+        assert_eq!(kind_from_version(Some(&docker)), EngineKind::Docker);
+        assert_eq!(kind_from_version(None), EngineKind::Other);
     }
 
     #[test]

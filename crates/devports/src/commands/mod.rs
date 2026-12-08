@@ -9,11 +9,10 @@ use devports_core::config::Config;
 use devports_core::engine::{Caller, CallerKind, Depth, Engine};
 use devports_core::filter::{self, Query};
 use devports_core::model::{ExposureLevel, Listener, ListenerId, Protocol, Snapshot};
-use devports_core::schema::sanitize;
-use devports_core::schema::{DocOptions, ListenerDoc, RefusalDoc, SnapshotDoc, StopHintDoc};
-use devports_core::stop::{StopOptions, UnitKind};
+use devports_core::schema::{DocOptions, ListenerDoc, SnapshotDoc, StopHintDoc};
+use devports_tui::{exposure_rank, state_rank};
 
-use crate::cli::{ColorWhen, FilterArgs, Global, ProtoArg, ShapeArgs, SortKey, StateArg};
+use crate::cli::{FilterArgs, Global, ProtoArg, ShapeArgs, SortKey, StateArg};
 use crate::error::{CliError, UNEXPECTED};
 use crate::output::human::Style;
 
@@ -50,13 +49,7 @@ pub struct Ctx {
 impl Ctx {
     pub fn new(g: Global) -> Self {
         let out_tty = std::io::stdout().is_terminal();
-        let no_color = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-        let dumb = std::env::var("TERM").is_ok_and(|t| t == "dumb");
-        let color = match g.color {
-            ColorWhen::Always => true,
-            ColorWhen::Never => false,
-            ColorWhen::Auto => out_tty && !no_color && !dumb,
-        };
+        let color = devports_tui::color_from_env(g.color.flag(), out_tty);
         Self {
             style: Style {
                 color,
@@ -91,10 +84,25 @@ impl Ctx {
 
     /// Read-only commands warn about a broken config and use the defaults.
     pub fn config_lenient(&self) -> Config {
-        Config::load(self.g.config.as_deref()).unwrap_or_else(|e| {
+        let (config, err) = self.config_or_fallback();
+        if let Some(e) = err {
             eprintln!("devports: warning: {e}; using defaults for this run.");
-            Config::default()
-        })
+        }
+        config
+    }
+
+    /// The config, or `fallback_config` and the reason the file could not be used.
+    pub fn config_or_fallback(&self) -> (Config, Option<String>) {
+        match Config::load(self.g.config.as_deref()) {
+            Ok(c) => (c, None),
+            Err(e) => (fallback_config(), Some(e.to_string())),
+        }
+    }
+
+    /// Ledger, leases and `actions.log`: the invoking user's when an elevated run was given
+    /// one, else the platform location (spec 8.1).
+    pub fn state_dir(&self) -> Option<PathBuf> {
+        self.g.state_dir.clone().or_else(Config::default_state_dir)
     }
 
     pub fn engine(&self, config: Config) -> Result<Engine, CliError> {
@@ -111,6 +119,18 @@ impl Ctx {
     pub fn include_hidden(&self, config: &Config, sel: &Selection) -> bool {
         self.g.all || config.general.show_hidden || sel.names_hidden
     }
+}
+
+/// The defaults used when the config file cannot be read. The user's [protect] list is
+/// unknown, so every stop is refused and MCP stays read-only (fail closed, spec 8).
+pub fn fallback_config() -> Config {
+    let mut c = Config {
+        protect_invalid: true,
+        ..Config::default()
+    };
+    c.mcp.read_only = true;
+    c.mcp.allow_stop = devports_core::config::McpScope::None;
+    c
 }
 
 /// A snapshot and its documents, one per listener in the same order.
@@ -179,53 +199,7 @@ pub fn caller(snap: &Snapshot, force: bool) -> Caller {
 
 /// What a stop of this one listener would do right now (`listener.stop`).
 pub fn stop_hint(engine: &Engine, snap: &Snapshot, l: &Listener) -> StopHintDoc {
-    let opts = StopOptions {
-        many: true,
-        ..StopOptions::default()
-    };
-    let plan = engine.plan_stop(
-        snap,
-        std::slice::from_ref(&l.id),
-        &opts,
-        &caller(snap, false),
-    );
-    let Some(u) = plan.units.first() else {
-        return StopHintDoc {
-            allowed: false,
-            method: "none".into(),
-            pids: Vec::new(),
-            container: None,
-            needs_force: false,
-            refusal: None,
-        };
-    };
-    let method = match (u.kind, u.processes.len()) {
-        (UnitKind::Container, _) => "container",
-        (UnitKind::ProcessGroup, _) => "process-group",
-        (UnitKind::ProcessChain, n) if n > 1 => "process-tree",
-        (UnitKind::ProcessChain, _) => "process",
-        (UnitKind::ServiceManaged, _) => "none",
-    };
-    let forced = caller(snap, true);
-    StopHintDoc {
-        allowed: u.refusal.is_none(),
-        method: method.into(),
-        pids: u.processes.iter().map(|k| k.pid).collect(),
-        container: u.container.as_ref().and_then(|c| {
-            snap.containers
-                .iter()
-                .find(|x| x.id == c.id)
-                .map(|x| sanitize::text(&x.name))
-        }),
-        needs_force: u
-            .refusal
-            .as_ref()
-            .is_some_and(|r| r.code.overridable_by(&forced, true)),
-        refusal: u.refusal.as_ref().map(|r| RefusalDoc {
-            code: r.code.as_str().into(),
-            message: sanitize::text(&r.message),
-        }),
-    }
+    devports_tui::stop_hint(engine, snap, l, &caller(snap, false), &caller(snap, true))
 }
 
 // ---------------------------------------------------------------- selection
@@ -521,9 +495,15 @@ pub fn sort(idx: &mut [usize], docs: &[ListenerDoc], key: Option<SortKey>, rever
                 .unwrap_or(&x.origin.kind)
                 .cmp(y.origin.id.as_deref().unwrap_or(&y.origin.kind)),
             SortKey::Up => x.uptime_secs.cmp(&y.uptime_secs),
-            SortKey::State => x.staleness.verdict.cmp(&y.staleness.verdict),
+            // By severity, the same order the TUI uses: active, idle, stale, unknown.
+            SortKey::State => {
+                state_rank(&x.staleness.verdict).cmp(&state_rank(&y.staleness.verdict))
+            }
             SortKey::Conn => x.activity.connections.cmp(&y.activity.connections),
-            SortKey::Exposure => x.exposure.level.cmp(&y.exposure.level),
+            // Narrowest first: loopback, host, lan, vpn, public.
+            SortKey::Exposure => {
+                exposure_rank(&x.exposure.level).cmp(&exposure_rank(&y.exposure.level))
+            }
         };
         by.then(x.port.cmp(&y.port))
             .then(x.protocol.cmp(&y.protocol))
@@ -531,5 +511,19 @@ pub fn sort(idx: &mut [usize], docs: &[ListenerDoc], key: Option<SortKey>, rever
     });
     if reverse {
         idx.reverse();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fallback_config;
+    use devports_core::config::McpScope;
+
+    #[test]
+    fn stop_fallback_config_refuses_stops_and_mcp_changes() {
+        let c = fallback_config();
+        assert!(c.protect_invalid, "stops must be refused rules-unavailable");
+        assert!(c.mcp.read_only);
+        assert_eq!(c.mcp.allow_stop, McpScope::None);
     }
 }

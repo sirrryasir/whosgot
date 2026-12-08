@@ -1,7 +1,7 @@
 //! The engine (spec 9.3): owns the seams, config, caches and ledger, and turns observations
 //! into snapshots and deltas, and plans and runs stops through `crate::stop`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,14 +19,14 @@ use crate::model::{
 };
 use crate::ports::{self, FreePortRequest, FreePorts, Leases, MAX_LEASE};
 use crate::probe::{Actuator, Clock, Probe, Want};
-use crate::raw::{DiagLevel, Diagnostic, HostInfo, RawSnapshot};
+use crate::raw::{DiagLevel, Diagnostic, HostInfo};
 use crate::stop::{self, StopEvent, StopOptions, StopPlan, StopReport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Kept for the spec 9.3 signature. Probes read tier B details for holders and their
+/// ancestors in the same pass as tier A, so both depths observe the same thing today.
 pub enum Depth {
-    /// Tier A: sockets, connections, the process list, containers, interfaces.
     Fast,
-    /// Tier A, then tier B details for every holder and its ancestors (two observations).
     Full,
 }
 
@@ -40,6 +40,8 @@ pub enum CallerKind {
         scope: McpScope,
         /// Root of the server's working project, for the `project` scope.
         project: Option<PathBuf>,
+        /// The server process itself; its leases end when it does (spec 7.3).
+        server: Option<ProcKey>,
     },
 }
 
@@ -52,15 +54,24 @@ pub struct Caller {
 }
 
 impl Caller {
-    /// Short name of the surface: `tui`, `cli`, `mcp:<pid>:<start>`.
+    /// Short name of the surface: `tui`, `cli`, `mcp:<pid>:<start>`. An MCP server that knows
+    /// its own process adds `@<pid>:<start>`, so its leases can be dropped once it is gone.
     pub fn label(&self) -> String {
         match &self.kind {
             CallerKind::Tui => "tui".into(),
             CallerKind::Cli => "cli".into(),
             CallerKind::Mcp {
-                session: Some(k), ..
-            } => format!("mcp:{}:{}", k.pid, k.start_raw),
-            CallerKind::Mcp { session: None, .. } => "mcp".into(),
+                session, server, ..
+            } => {
+                let mut s = String::from("mcp");
+                if let Some(k) = session {
+                    s += &format!(":{}:{}", k.pid, k.start_raw);
+                }
+                if let Some(k) = server {
+                    s += &format!("@{}:{}", k.pid, k.start_raw);
+                }
+                s
+            }
         }
     }
 }
@@ -113,6 +124,8 @@ pub struct Engine {
     pub(crate) clock: Arc<dyn Clock>,
     /// devports' own pid: it and its ancestors are never in a plan.
     pub(crate) self_pid: u32,
+    /// Elevated on behalf of this uid (`--elevated-for`): its processes count as the user's own.
+    pub(crate) acting_for: Option<u32>,
     caches: Caches,
     ledger: Ledger,
     ledger_open: bool,
@@ -120,6 +133,12 @@ pub struct Engine {
     home: Option<PathBuf>,
     last: Arc<Snapshot>,
     refreshed: bool,
+    /// Per-engine key for plan seals: a plan only executes on the engine that made it.
+    seal_key: std::hash::RandomState,
+    /// Leases released because a listener appeared on their port, shown on that listener.
+    used_leases: HashMap<ListenerId, Lease>,
+    /// Pids whose details (cwd, uid, ancestors) are read even when they hold no port.
+    details_for: Vec<u32>,
 }
 
 fn empty_snapshot() -> Snapshot {
@@ -132,6 +151,7 @@ fn empty_snapshot() -> Snapshot {
             elevated: false,
             uid: None,
             user: None,
+            arch: None,
         },
         interfaces: Vec::new(),
         listeners: Vec::new(),
@@ -188,22 +208,6 @@ fn delta(old: &Snapshot, new: &Snapshot) -> SnapshotDelta {
     d
 }
 
-/// Socket holders and their ancestors: the processes tier B describes.
-fn detail_keys(raw: &RawSnapshot) -> Vec<ProcKey> {
-    let by_pid: BTreeMap<u32, _> = raw.processes.iter().map(|p| (p.pid, p)).collect();
-    let mut out = BTreeSet::new();
-    for pid in raw.sockets.iter().flat_map(|s| &s.holders) {
-        let mut cur = by_pid.get(pid);
-        while let Some(p) = cur {
-            if !out.insert(p.key()) {
-                break;
-            }
-            cur = p.ppid.and_then(|pp| by_pid.get(&pp));
-        }
-    }
-    out.into_iter().collect()
-}
-
 impl Engine {
     pub fn new(
         probe: Box<dyn Probe>,
@@ -217,6 +221,7 @@ impl Engine {
             config,
             clock,
             self_pid: std::process::id(),
+            acting_for: None,
             caches: Caches::default(),
             ledger: Ledger::default(),
             ledger_open: false,
@@ -224,7 +229,26 @@ impl Engine {
             home: BaseDirs::new().map(|b| b.home_dir().to_path_buf()),
             last: Arc::new(empty_snapshot()),
             refreshed: false,
+            seal_key: std::hash::RandomState::new(),
+            used_leases: HashMap::new(),
+            details_for: Vec::new(),
         }
+    }
+
+    /// Also read the details of these pids and their ancestors on every refresh (the MCP
+    /// server's own process, so it knows its session and project). A pid is asked for once a
+    /// snapshot has seen it, by its full identity.
+    pub fn with_details_for(mut self, pids: Vec<u32>) -> Self {
+        self.details_for = pids;
+        self
+    }
+
+    /// Accept the stop plans `planner` makes, as well as this engine's own: for a second
+    /// engine that only executes (the TUI's stop thread). Plans from any other engine, or
+    /// changed after planning, are still refused.
+    pub fn with_seal_of(mut self, planner: &Engine) -> Self {
+        self.seal_key = planner.seal_key.clone();
+        self
     }
 
     /// Keep the ledger and leases in `state_dir` instead of the platform location.
@@ -241,26 +265,31 @@ impl Engine {
         self
     }
 
+    /// Running elevated for the user with this uid (spec 4.12): that user's processes are
+    /// "mine" and root's are not. Ignored on Windows, where ownership is by SID. Only set it
+    /// when the process really is elevated.
+    pub fn with_acting_for(mut self, uid: Option<u32>) -> Self {
+        self.acting_for = uid;
+        self
+    }
+
     pub fn config(&self) -> &Config {
         &self.config
     }
 
     /// Probe at the given depth, enrich, diff against the previous snapshot.
-    pub fn refresh(&mut self, depth: Depth) -> Result<(Arc<Snapshot>, SnapshotDelta), ProbeError> {
+    pub fn refresh(&mut self, _depth: Depth) -> Result<(Arc<Snapshot>, SnapshotDelta), ProbeError> {
         let mut want = Want::all();
         want.containers = self.config.containers.enabled;
-        let raw = if depth == Depth::Full {
-            // The first pass only finds the holders; its result is replaced by the second,
-            // so it does not ask the container engines (a slow engine would cost its cap twice).
-            let first = Want {
-                containers: false,
-                ..want.clone()
-            };
-            want.process_details = detail_keys(&self.probe.observe(&first)?);
-            self.probe.observe(&want)?
-        } else {
-            self.probe.observe(&want)?
-        };
+        want.process_details = self
+            .details_for
+            .iter()
+            .filter_map(|pid| self.last.processes.iter().find(|p| p.key.pid == *pid))
+            .map(|p| p.key)
+            .collect();
+        // Probes read tier B details for holders and their ancestors in the same pass, so
+        // `Full` and `Fast` observe once. `process_details` names extra keys only.
+        let raw = self.probe.observe(&want)?;
 
         let mut diags = Vec::new();
         if !self.ledger_open {
@@ -295,6 +324,12 @@ impl Engine {
                 format!("cannot write the activity ledger: {e}"),
             ));
         }
+        if let Err(e) = self.release_used_leases(&mut snap) {
+            diags.push(warn(
+                "leases.unwritable",
+                format!("cannot update the lease file: {e}"),
+            ));
+        }
         snap.diagnostics
             .extend(self.config.diagnostics.iter().cloned());
         snap.diagnostics.extend(diags);
@@ -304,6 +339,51 @@ impl Engine {
         self.last = Arc::clone(&snap);
         self.refreshed = true;
         Ok((snap, d))
+    }
+
+    /// Spec 5.3: a lease ends when a listener appears on its port. The listener keeps
+    /// showing the lease it used for as long as it lives.
+    fn release_used_leases(&mut self, snap: &mut Snapshot) -> std::io::Result<()> {
+        let mut used = Leases::new();
+        if let Some(dir) = &self.state_dir {
+            let path = dir.join("leases.json");
+            if path.exists() {
+                let now = self.clock.now();
+                ledger::locked_update(&path, |l: &mut Leases| {
+                    let before = l.len();
+                    l.retain(|port, x| {
+                        let held = snap.listeners.iter().any(|y| y.port == *port);
+                        if held && x.expires_at > now {
+                            used.insert(*port, x.clone());
+                        }
+                        !held
+                    });
+                    l.len() != before
+                })
+                .map(|_: Leases| ())?;
+            }
+        }
+        for l in &snap.listeners {
+            if let Some(x) = used.get(&l.port) {
+                self.used_leases.insert(l.id.clone(), x.clone());
+            }
+        }
+        self.used_leases
+            .retain(|id, _| snap.listeners.iter().any(|l| &l.id == id));
+        for l in &mut snap.listeners {
+            l.lease = self.used_leases.get(&l.id).cloned();
+        }
+        Ok(())
+    }
+
+    /// Whether a test bind on `port` succeeds for `proto` (both when `None`). Ignores the
+    /// avoid list and leases: those say whether to offer a port, not whether it is free.
+    pub fn can_bind(&mut self, proto: Option<Protocol>, port: u16) -> bool {
+        let protos: &[Protocol] = match &proto {
+            Some(p) => std::slice::from_ref(p),
+            None => &[Protocol::Tcp, Protocol::Udp],
+        };
+        protos.iter().all(|p| self.actuator.can_bind(*p, port))
     }
 
     pub fn snapshot(&self) -> Arc<Snapshot> {
@@ -321,9 +401,19 @@ impl Engine {
         let input = stop::PlanInput {
             config: &self.config,
             self_pid: self.self_pid,
+            acting_for: self.acting_for,
             now: self.clock.now(),
         };
-        stop::plan(snap, targets, opts, caller, &input)
+        let mut plan = stop::plan(snap, targets, opts, caller, &input);
+        plan.seal = self.seal(&plan);
+        plan
+    }
+
+    /// A keyed hash of everything in the plan. 0 when it cannot be computed, which no seal
+    /// check accepts.
+    pub(crate) fn seal(&self, plan: &StopPlan) -> u64 {
+        use std::hash::BuildHasher;
+        serde_json::to_string(plan).map_or(0, |s| self.seal_key.hash_one(s).max(1))
     }
 
     /// Re-validate against a fresh observation, then act. Reports progress through the callback.
@@ -332,7 +422,19 @@ impl Engine {
         plan: &StopPlan,
         on_event: &mut dyn FnMut(StopEvent),
     ) -> StopReport {
-        stop::execute(self, plan, on_event)
+        stop::execute(self, plan, on_event, &|| false)
+    }
+
+    /// `execute_stop` that checks `interrupted` before each unit: once it is true, the units
+    /// not yet started are not run (nothing is signalled for them) and the log is still written.
+    /// The unit that is running when the flag turns true always finishes.
+    pub fn execute_stop_until(
+        &mut self,
+        plan: &StopPlan,
+        on_event: &mut dyn FnMut(StopEvent),
+        interrupted: &dyn Fn() -> bool,
+    ) -> StopReport {
+        stop::execute(self, plan, on_event, interrupted)
     }
 
     /// Free ports per spec 5.3: not held, not leased, not avoided, and a test bind succeeds.
@@ -355,11 +457,14 @@ impl Engine {
             purpose: req.label.clone(),
             expires_at: now + d.min(MAX_LEASE),
         });
+        let refreshed = self.refreshed;
         let actuator = &mut self.actuator;
         let mut search = |leases: &mut Leases| {
-            // A lease ends when it expires or a listener appears on its port.
+            // A lease ends when it expires, a listener appears on its port or its server exits.
             leases.retain(|port, l| {
-                l.expires_at > now && !snap.listeners.iter().any(|x| x.port == *port)
+                l.expires_at > now
+                    && !snap.listeners.iter().any(|x| x.port == *port)
+                    && !(refreshed && ports::orphaned(l, &snap))
             });
             let mut r = req.clone();
             r.avoid.extend(leases.keys());
@@ -392,12 +497,23 @@ impl Engine {
         Ok(FreePorts { ports, lease })
     }
 
-    /// Unexpired leases, by port. Expired ones are dropped from the file.
-    pub fn leases(&self) -> Result<Leases, PortError> {
+    /// Whether the last snapshot shows that the process keeping this lease has exited.
+    /// Before the first successful refresh nothing is known, so no lease counts as orphaned.
+    fn orphaned(&self, l: &Lease) -> bool {
+        self.refreshed && ports::orphaned(l, &self.last)
+    }
+
+    /// Unexpired leases, by port. Expired leases, ones a listener now uses and those of an
+    /// exited server are dropped from the file.
+    pub fn leases(&mut self) -> Result<Leases, PortError> {
+        if !self.refreshed {
+            // A failed probe only means used and orphaned leases are not released yet.
+            let _ = self.refresh(Depth::Fast);
+        }
         let now = self.clock.now();
         self.update_leases(|l| {
             let n = l.len();
-            l.retain(|_, x| x.expires_at > now);
+            l.retain(|_, x| x.expires_at > now && !self.orphaned(x));
             l.len() != n
         })
     }
@@ -423,12 +539,13 @@ impl Engine {
     /// The live advisory lease on a port, read from the state directory.
     pub fn lease_of(&self, port: u16) -> Option<Lease> {
         ports::lease_at(self.state_dir.as_deref()?, port, self.clock.now())
+            .filter(|l| !self.orphaned(l))
     }
 
-    /// Release leases this caller took (spec 7.3: when the server exits).
-    pub fn release_leases(&self, ports: &[u16], holder: &str) {
+    /// Release `(port, holder)` leases a caller took (spec 7.3: when the server exits).
+    pub fn release_leases(&self, leases: &[(u16, String)]) {
         if let Some(dir) = &self.state_dir {
-            let _ = ports::release_at(dir, ports, holder);
+            let _ = ports::release_at(dir, leases);
         }
     }
 

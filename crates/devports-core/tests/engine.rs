@@ -356,3 +356,186 @@ fn wait_reports_probe_failure() {
     let r = e.wait(&wait_req(5173), &CancelToken::default());
     assert!(matches!(r.outcome, WaitOutcome::ProbeFailed(m) if m.contains("denied")));
 }
+#[test]
+fn lease_is_released_when_a_listener_appears_and_shown_on_it() {
+    let empty = raw(vec![], vec![process(1, 0, "init")]);
+    let bound = raw(
+        vec![socket("127.0.0.1:3003", &[10], 1000)],
+        vec![process(1, 0, "init"), process(10, 1, "node")],
+    );
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let mut e = engine(vec![empty, bound.clone(), bound], &c, dir.path());
+    let req = FreePortRequest {
+        from: 3003,
+        to: 3010,
+        reserve: Some(Duration::from_secs(120)),
+        label: Some("api".into()),
+        ..Default::default()
+    };
+    assert_eq!(e.find_free(&req, &cli()).unwrap().ports, [3003]);
+    assert!(e.lease_of(3003).is_some());
+
+    // The server binds the leased port: the lease ends and the listener carries it.
+    let (snap, _) = e.refresh(Depth::Fast).unwrap();
+    let l = snap.listeners.iter().find(|l| l.port == 3003).unwrap();
+    assert_eq!(
+        l.lease.as_ref().and_then(|x| x.purpose.as_deref()),
+        Some("api")
+    );
+    assert_eq!(e.lease_of(3003), None);
+    assert!(e.leases().unwrap().is_empty());
+    // It stays on that listener for the engine's lifetime.
+    let (snap, _) = e.refresh(Depth::Fast).unwrap();
+    assert!(
+        snap.listeners
+            .iter()
+            .any(|l| l.port == 3003 && l.lease.is_some())
+    );
+}
+
+#[test]
+fn release_leases_drops_only_the_holders_own() {
+    let s = raw(vec![], vec![process(1, 0, "init")]);
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let mut e = engine(vec![s], &c, dir.path());
+    let req = FreePortRequest {
+        from: 3000,
+        to: 3010,
+        count: 2,
+        reserve: Some(Duration::from_secs(120)),
+        ..Default::default()
+    };
+    let got = e.find_free(&req, &cli()).unwrap();
+    let holder = got.lease.unwrap().holder;
+    let other = e
+        .find_free(
+            &FreePortRequest {
+                count: 1,
+                ..req.clone()
+            },
+            &cli(),
+        )
+        .unwrap();
+    e.release_leases(&[
+        (got.ports[0], holder.clone()),
+        (got.ports[1], holder.clone()),
+        (other.ports[0], "someone-else".into()),
+    ]);
+    let left = e.leases().unwrap();
+    assert_eq!(left.keys().copied().collect::<Vec<_>>(), other.ports);
+}
+
+#[test]
+fn can_bind_ignores_the_avoid_list_and_leases() {
+    let s = raw(vec![], vec![process(1, 0, "init")]);
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let act = FakeActuator {
+        busy_ports: [3002].into(),
+        ..Default::default()
+    };
+    let mut cfg = devports_core::config::Config::default();
+    cfg.find_free.avoid = vec![3001];
+    let mut e = engine_cfg(vec![s], &c, dir.path(), act, cfg);
+    assert!(e.can_bind(None, 3001), "avoided is not unbindable");
+    assert!(!e.can_bind(Some(devports_core::model::Protocol::Tcp), 3002));
+}
+
+/// Records what each observation asked for.
+struct Recording {
+    inner: FakeProbe,
+    wants: std::sync::Arc<std::sync::Mutex<Vec<Want>>>,
+}
+
+impl Probe for Recording {
+    fn observe(
+        &mut self,
+        want: &Want,
+    ) -> Result<devports_core::raw::RawSnapshot, devports_core::error::ProbeError> {
+        self.wants.lock().unwrap().push(want.clone());
+        self.inner.observe(want)
+    }
+}
+
+#[test]
+fn details_for_asks_for_a_pid_by_its_identity_once_seen() {
+    let s = raw(
+        vec![],
+        vec![process(10, 1, "devports"), process(11, 1, "node")],
+    );
+    let wants = std::sync::Arc::default();
+    let probe = Recording {
+        inner: FakeProbe::from_snapshots(vec![s]).unwrap(),
+        wants: std::sync::Arc::clone(&wants),
+    };
+    let mut e = devports_core::engine::Engine::new(
+        Box::new(probe),
+        Box::new(FakeActuator::default()),
+        devports_core::config::Config::default(),
+        std::sync::Arc::new(clock()),
+    )
+    .with_details_for(vec![10]);
+    e.refresh(Depth::Fast).unwrap();
+    e.refresh(Depth::Fast).unwrap();
+    let w = wants.lock().unwrap();
+    // The first observation has not seen pid 10 yet; the second names it with its start time.
+    assert!(w[0].process_details.is_empty());
+    assert_eq!(
+        w[1].process_details
+            .iter()
+            .map(|k| k.pid)
+            .collect::<Vec<_>>(),
+        [10]
+    );
+}
+
+#[test]
+fn leases_of_an_exited_mcp_server_are_dropped_on_read() {
+    let with = raw(
+        vec![],
+        vec![process(10, 1, "devports"), process(11, 1, "node")],
+    );
+    let without = raw(vec![], vec![process(11, 1, "node")]);
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let mut e = engine_with(vec![with, without], &c, dir.path(), FakeActuator::default());
+    e.refresh(Depth::Fast).unwrap();
+    let server = e
+        .snapshot()
+        .processes
+        .iter()
+        .find(|p| p.key.pid == 10)
+        .map(|p| p.key);
+    let mcp = Caller {
+        kind: CallerKind::Mcp {
+            session: None,
+            scope: devports_core::config::McpScope::Mine,
+            project: None,
+            server,
+        },
+        elevated: false,
+        force: false,
+    };
+    let req = FreePortRequest {
+        from: 3000,
+        to: 3010,
+        reserve: Some(Duration::from_secs(120)),
+        ..Default::default()
+    };
+    let lease = e.find_free(&req, &mcp).unwrap().lease.unwrap();
+    assert!(lease.holder.starts_with("mcp@10:"), "{}", lease.holder);
+    assert!(e.lease_of(3000).is_some());
+    assert_eq!(e.find_free(&req, &cli()).unwrap().ports, [3001]);
+
+    // The server is gone: its lease no longer holds the port and leaves the file.
+    e.refresh(Depth::Fast).unwrap();
+    assert!(e.lease_of(3000).is_none());
+    assert!(!e.leases().unwrap().contains_key(&3000));
+    assert!(
+        e.leases().unwrap().contains_key(&3001),
+        "the CLI lease stays"
+    );
+    assert_eq!(e.find_free(&req, &cli()).unwrap().ports, [3000]);
+}

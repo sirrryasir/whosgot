@@ -2,9 +2,8 @@
 //! The engine API is the source of truth for published ports, not the socket table.
 
 use std::collections::BTreeMap;
-use std::net::IpAddr;
 
-use crate::enrich::exposure::bind_scope;
+use crate::enrich::exposure::{bind_scope, overlaps};
 use crate::enrich::merge::blank;
 use crate::model::{Bind, Container, Listener, ListenerId, ListenerSource, Process};
 use crate::raw::{DiagLevel, Diagnostic, RawContainer, RawSnapshot};
@@ -34,8 +33,10 @@ pub(crate) fn engine_holder(p: &Process) -> bool {
             }))
 }
 
-fn wildcard(ip: IpAddr) -> bool {
-    ip.is_unspecified()
+/// An `ssh` whose command line could not be read: it may be a Lima or Colima forward or the
+/// user's own tunnel. Neither attached nor reported as a conflict.
+fn undecided(p: &Process) -> bool {
+    norm(&p.name) == "ssh" && p.cmdline.is_none()
 }
 
 /// Labels an origin rule keys on; compose data stands in when labels were not passed on.
@@ -104,10 +105,9 @@ pub fn map(
                 .filter(|(_, l)| {
                     l.protocol == pp.protocol
                         && l.port == pp.host_port
-                        && (wildcard(pp.host_ip)
-                            || l.binds
-                                .iter()
-                                .any(|b| b.address == pp.host_ip || wildcard(b.address)))
+                        && l.binds
+                            .iter()
+                            .any(|b| overlaps(pp.host_ip, b.address, b.v6_only))
                 })
                 .map(|(i, _)| i)
                 .collect();
@@ -137,6 +137,7 @@ pub fn map(
             for i in hits {
                 let holder = proc_of(&listeners[i]);
                 match holder {
+                    Some(p) if undecided(p) => {}
                     Some(p) if !engine_holder(p) => diags.push(Diagnostic {
                         code: "port.conflict".into(),
                         level: DiagLevel::Warn,
@@ -182,6 +183,7 @@ pub fn map(
             .find(|c| c.id.0.len() >= 12 && cg.contains(c.id.0.as_str()))
         {
             l.container = Some(c.id.clone());
+            l.source = ListenerSource::Both;
         }
     }
 

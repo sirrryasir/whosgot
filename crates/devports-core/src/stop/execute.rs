@@ -13,8 +13,9 @@ use super::{
     Refusal, RefusalCode, StopEvent, StopPlan, StopReport, StopUnit, UnitKind, UnitOutcome,
 };
 use crate::engine::{Depth, Engine};
+use crate::enrich::exposure::overlaps;
 use crate::error::ActionError;
-use crate::model::{ProcKey, Snapshot};
+use crate::model::{Listener, ProcKey, Snapshot};
 use crate::probe::Signal;
 
 /// How long to wait for exit after a KILL.
@@ -48,6 +49,17 @@ fn checked(r: Result<(), ActionError>, what: &str) -> Result<(), UnitOutcome> {
     }
 }
 
+/// A socket this unit is about: same protocol and port, and an address that overlaps one the
+/// listener had at plan time.
+fn on_unit(u: &StopUnit, l: &Listener) -> bool {
+    l.protocol == u.protocol
+        && l.port == u.port
+        && (u.binds.is_empty()
+            || l.binds
+                .iter()
+                .any(|b| u.binds.iter().any(|a| overlaps(*a, b.address, b.v6_only))))
+}
+
 /// Step 1 for a process unit: every planned identity and the port's holder are unchanged.
 /// Returns the planned processes still alive that no earlier unit already signalled.
 fn revalidate(
@@ -72,11 +84,7 @@ fn revalidate(
         .collect();
     alive.retain(|k| !handled.contains(k));
     // Several sockets can share a port (IPv4 and IPv6): compare the one this unit is about.
-    let on_port: Vec<_> = fresh
-        .listeners
-        .iter()
-        .filter(|l| l.protocol == u.protocol && l.port == u.port)
-        .collect();
+    let on_port: Vec<_> = fresh.listeners.iter().filter(|l| on_unit(u, l)).collect();
     let now_holder = on_port
         .iter()
         .find(|l| l.process.is_some() && l.process == u.holder)
@@ -125,11 +133,7 @@ fn verify(engine: &mut Engine, u: &StopUnit) -> UnitOutcome {
     let mut last = None;
     for i in 0..polls {
         if let Ok((snap, _)) = engine.refresh(Depth::Fast) {
-            match snap
-                .listeners
-                .iter()
-                .find(|l| l.protocol == u.protocol && l.port == u.port)
-            {
+            match snap.listeners.iter().find(|l| on_unit(u, l)) {
                 None => return UnitOutcome::Stopped,
                 Some(l) => {
                     let holder = l.process;
@@ -149,9 +153,8 @@ fn verify(engine: &mut Engine, u: &StopUnit) -> UnitOutcome {
     }
     match last {
         Some((holder, parent)) => UnitOutcome::Respawned { holder, parent },
-        // shortcut: the probe failed every time, so the port cannot be checked; the
-        // processes did exit, which is what was asked.
-        None => UnitOutcome::Stopped,
+        // Every observation failed: the port could not be checked.
+        None => UnitOutcome::Unknown,
     }
 }
 
@@ -190,7 +193,7 @@ fn run_processes(
 ) -> Result<UnitOutcome, UnitOutcome> {
     let u = &plan.units[i];
     let opts = &plan.options;
-    let ctx = Ctx::new(fresh, &engine.config, engine.self_pid);
+    let ctx = Ctx::new(fresh, &engine.config, engine.self_pid, engine.acting_for);
     let alive = revalidate(fresh, &ctx, u, handled)?;
     let windows = ctx.windows;
     // A group signal would reach a member an earlier unit already signalled: go one by one.
@@ -245,7 +248,7 @@ fn run_processes(
                 group: false,
             });
             let r = if windows && sig != Signal::Kill {
-                match engine.actuator.close_gracefully(k) {
+                match engine.actuator.close_gracefully(k, &alive) {
                     Err(ActionError::Unsupported(_)) => {
                         on_event(StopEvent::GracefulSkipped {
                             unit: i,
@@ -347,14 +350,23 @@ pub(crate) fn execute(
     engine: &mut Engine,
     plan: &StopPlan,
     on_event: &mut dyn FnMut(StopEvent),
+    interrupted: &dyn Fn() -> bool,
 ) -> StopReport {
     let expired = engine.clock.now() > plan.expires_at;
+    // A plan this engine did not make, or one changed since, is not trusted at all.
+    let forged = plan.seal == 0 || plan.seal != engine.seal(plan);
     let mut handled = BTreeSet::new();
     let mut outcomes = Vec::with_capacity(plan.units.len());
     for (i, u) in plan.units.iter().enumerate() {
         on_event(StopEvent::UnitStarted { unit: i });
-        let outcome = if let Some(r) = &u.refusal {
+        let outcome = if forged {
+            UnitOutcome::StalePlan
+        } else if let Some(r) = &u.refusal {
             UnitOutcome::Refused(r.clone())
+        } else if interrupted() {
+            UnitOutcome::Failed(ActionError::Refused(
+                "interrupted before this unit started; nothing was signalled".into(),
+            ))
         } else if expired {
             UnitOutcome::StalePlan
         } else {

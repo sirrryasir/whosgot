@@ -32,6 +32,27 @@ fn warn(label: &'static str, text: impl Into<String>, role: Role) -> Line {
     }
 }
 
+/// What `x` would do for this row (spec 6 `listener.stop`).
+fn stop_line(h: &devports_core::schema::StopHintDoc) -> Line {
+    if let Some(r) = &h.refusal {
+        return warn("Stop", format!("refused: {}", r.message), Role::Warn);
+    }
+    let n = h.pids.len();
+    let what = match h.method.as_str() {
+        "container" => format!(
+            "the container{}",
+            h.container
+                .as_ref()
+                .map_or(String::new(), |c| format!(" {c}"))
+        ),
+        "process-group" => format!("its process group, {}", plural(n, "process", "processes")),
+        "process-tree" => format!("its process tree, {}", plural(n, "process", "processes")),
+        "process" => "the process".to_string(),
+        _ => return line("Stop", "nothing to stop"),
+    };
+    line("Stop", format!("x stops {what}"))
+}
+
 fn reason(r: &ReasonDoc) -> String {
     let span = r
         .detail
@@ -217,6 +238,9 @@ pub fn row_lines(app: &App, r: &Row, t: Theme) -> Vec<Line> {
             let label = if i == 0 { "Stale" } else { "" };
             v.push(warn(label, reason(r), Role::Stale));
         }
+    }
+    if let Some(h) = app.stop_hints.get(&d.id) {
+        v.push(stop_line(h));
     }
     if let Some(s) = &d.service {
         v.push(warn(

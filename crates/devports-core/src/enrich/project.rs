@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
-use crate::config::{ProjectRule, regex_body};
+use crate::config::{Pattern, ProjectRule};
 use crate::model::{Container, Listener, Process, Project, ProjectId, ProjectSource, Vcs, VcsKind};
 
 const MAX_LEVELS: usize = 40;
@@ -47,15 +47,28 @@ struct Entry {
     /// Files whose mtime must be unchanged for the entry to stay valid.
     watch: Watch,
     project: Project,
+    /// Refresh number of the last use.
+    used: u64,
 }
+
+/// Marker names found in a directory, its mtime then, and the refresh of the last use.
+type DirMemo = HashMap<PathBuf, (SystemTime, Vec<String>, u64)>;
+
+/// Entries unused for this many refreshes are dropped, so the cache does not grow with every
+/// directory a short-lived process ever ran in.
+const KEEP_REFRESHES: u64 = 30;
 
 /// Results by start directory, valid while the marker and HEAD files keep their mtimes.
 /// Misses (no project) are not cached.
 #[derive(Debug, Default)]
 pub struct ProjectCache {
     map: HashMap<(PathBuf, ProjectSource), Entry>,
+    /// Marker names found in a directory, valid while its mtime is unchanged. A walk up from
+    /// `/usr/bin/node` would otherwise list `/usr/bin` for every listener on every refresh.
+    dirs: DirMemo,
     /// `[project_markers] add` from the config, after the built-in markers.
     extra_markers: Vec<String>,
+    refresh: u64,
 }
 
 impl ProjectCache {
@@ -64,8 +77,44 @@ impl ProjectCache {
         if self.extra_markers != markers {
             self.extra_markers = markers.to_vec();
             self.map.clear();
+            self.dirs.clear();
         }
     }
+
+    /// Starts a refresh: drops entries no refresh used for a while.
+    pub fn next_refresh(&mut self) {
+        self.refresh += 1;
+        let keep = |used: u64| used + KEEP_REFRESHES >= self.refresh;
+        self.map.retain(|_, e| keep(e.used));
+        self.dirs.retain(|_, (_, _, used)| keep(*used));
+    }
+
+    /// Cached projects and directories.
+    pub fn len(&self) -> usize {
+        self.map.len() + self.dirs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// The home directory test, case-insensitive on Windows (`C:\Users\Dev` is `c:\users\dev`).
+fn same_dir(a: &Path, b: Option<&Path>) -> bool {
+    b.is_some_and(|b| same_dir_as(a, b, cfg!(windows)))
+}
+
+fn same_dir_as(a: &Path, b: &Path, fold_case: bool) -> bool {
+    if !fold_case {
+        return a == b;
+    }
+    let norm = |p: &Path| {
+        p.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    norm(a) == norm(b)
 }
 
 fn mtime(p: &Path) -> Option<SystemTime> {
@@ -82,7 +131,7 @@ pub fn for_process(p: &Process, home: Option<&Path>, cache: &mut ProjectCache) -
     let cwd_usable = p
         .cwd
         .as_deref()
-        .filter(|c| !p.cwd_deleted && c.parent().is_some() && Some(*c) != home);
+        .filter(|c| !p.cwd_deleted && c.parent().is_some() && !same_dir(c, home));
     if let Some(c) = cwd_usable {
         return detect(c, home, cache);
     }
@@ -108,24 +157,41 @@ fn detect_from(
     source: ProjectSource,
 ) -> Option<Project> {
     let key = (start.to_path_buf(), source);
-    if let Some(e) = cache.map.get(&key)
+    let now = cache.refresh;
+    if let Some(e) = cache.map.get_mut(&key)
         && e.watch.iter().all(|(p, t)| mtime(p) == *t)
     {
+        e.used = now;
         return Some(e.project.clone());
     }
-    let (project, watch) = scan(start, home, source, &cache.extra_markers)?;
+    let (project, watch) = scan(
+        start,
+        home,
+        source,
+        &cache.extra_markers,
+        &mut cache.dirs,
+        now,
+    )?;
     cache.map.insert(
         key,
         Entry {
             watch,
             project: project.clone(),
+            used: now,
         },
     );
     Some(project)
 }
 
 /// Existing markers in `dir`, in priority order.
-fn dir_markers(dir: &Path, extra: &[String]) -> Vec<String> {
+fn dir_markers(dir: &Path, extra: &[String], memo: &mut DirMemo, now: u64) -> Vec<String> {
+    let stamp = mtime(dir);
+    if let (Some(t), Some((seen, found, used))) = (stamp, memo.get_mut(dir))
+        && *seen == t
+    {
+        *used = now;
+        return found.clone();
+    }
     let names: Vec<String> = fs::read_dir(dir)
         .map(|rd| {
             rd.flatten()
@@ -150,6 +216,13 @@ fn dir_markers(dir: &Path, extra: &[String]) -> Vec<String> {
             None => {}
         }
     }
+    // A change within the timestamp granularity would go unseen, so a directory that
+    // changed in the last two seconds is listed again next time.
+    if let Some(t) = stamp
+        && t + Duration::from_secs(2) < SystemTime::now()
+    {
+        memo.insert(dir.to_path_buf(), (t, out.clone(), now));
+    }
     out
 }
 
@@ -158,6 +231,8 @@ fn scan(
     home: Option<&Path>,
     source: ProjectSource,
     extra: &[String],
+    memo: &mut DirMemo,
+    now: u64,
 ) -> Option<(Project, Watch)> {
     // A file (script or executable) starts the walk at its directory.
     let mut dir = if start.is_file() {
@@ -169,10 +244,10 @@ fn scan(
     let mut repo: Option<PathBuf> = None;
 
     for _ in 0..MAX_LEVELS {
-        if Some(dir) == home || dir.parent().is_none() {
+        if same_dir(dir, home) || dir.parent().is_none() {
             break;
         }
-        let markers = dir_markers(dir, extra);
+        let markers = dir_markers(dir, extra, memo, now);
         if package.is_none() && !markers.is_empty() {
             package = Some((dir.to_path_buf(), markers.clone()));
         }
@@ -346,13 +421,7 @@ pub fn from_rules(
     home: Option<&Path>,
     cache: &mut ProjectCache,
 ) -> Option<Option<Project>> {
-    let text = |want: &str, have: Option<String>| {
-        have.is_some_and(|h| match regex_body(want) {
-            // Invalid patterns were dropped with a diagnostic when the config loaded.
-            Some(re) => regex::Regex::new(re).is_ok_and(|re| re.is_match(&h)),
-            None => h.contains(want),
-        })
-    };
+    let text = |want: &Pattern, have: Option<String>| have.is_some_and(|h| want.matches(&h));
     let hits = |r: &ProjectRule| {
         let m = &r.matcher;
         let any = m.cmdline.is_some()
@@ -360,23 +429,23 @@ pub fn from_rules(
             || m.cwd.is_some()
             || m.port.is_some()
             || m.container.is_some();
-        any && m.cmdline.as_deref().is_none_or(|w| {
+        any && m.cmdline.as_ref().is_none_or(|w| {
             text(
                 w,
                 proc.and_then(|p| p.cmdline.as_ref()).map(|c| c.join(" ")),
             )
-        }) && m.exe.as_deref().is_none_or(|w| {
+        }) && m.exe.as_ref().is_none_or(|w| {
             text(
                 w,
                 proc.and_then(|p| p.exe.as_ref())
                     .map(|e| e.to_string_lossy().into_owned()),
             )
-        }) && m.cwd.as_deref().is_none_or(|w| {
+        }) && m.cwd.as_ref().is_none_or(|w| {
             proc.and_then(|p| p.cwd.as_deref())
-                .is_some_and(|c| c.starts_with(w))
+                .is_some_and(|c| w.matches_path(c))
         }) && m.port.is_none_or(|w| w == l.port)
             && m.container
-                .as_deref()
+                .as_ref()
                 .is_none_or(|w| text(w, container.map(|c| c.name.clone())))
     };
     let r = rules.iter().find(|r| hits(r))?;
@@ -404,4 +473,18 @@ pub fn from_rules(
         p.source = ProjectSource::Config;
         p
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_dir_as;
+    use std::path::Path;
+
+    #[test]
+    fn home_compare_folds_case_only_when_asked() {
+        let (a, b) = (Path::new("C:/Users/Dev"), Path::new("c:\\users\\dev\\"));
+        assert!(same_dir_as(a, b, true));
+        assert!(!same_dir_as(a, b, false));
+        assert!(!same_dir_as(a, Path::new("c:/users/dev2"), true));
+    }
 }

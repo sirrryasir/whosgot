@@ -19,7 +19,9 @@ use devports_core::stop::{
 
 use super::{Ctx, Outcome, View, caller};
 use crate::cli::{SignalArg, StopArgs};
-use crate::error::{CliError, ENGINE, PARTIAL, PERMISSION, REFUSED, TIMEOUT, UNEXPECTED};
+use crate::error::{
+    CliError, ENGINE, INTERRUPTED, PARTIAL, PERMISSION, REFUSED, TIMEOUT, UNEXPECTED,
+};
 use crate::output::human::{self, elapsed};
 use crate::output::json;
 use crate::wire::ENGINE_UNREACHABLE;
@@ -173,6 +175,7 @@ fn result_name(o: &UnitOutcome) -> &'static str {
         UnitOutcome::AlreadyGone => "already-gone",
         UnitOutcome::Refused(_) => "refused",
         UnitOutcome::Respawned { .. } => "respawned",
+        UnitOutcome::Unknown => "unknown",
         UnitOutcome::StalePlan | UnitOutcome::Survived(_) | UnitOutcome::Failed(_) => "failed",
     }
 }
@@ -193,6 +196,9 @@ fn message(o: &UnitOutcome) -> Option<String> {
             "The process or the port's holder changed since the plan was made; nothing more was signalled.".into()
         }
         UnitOutcome::Failed(e) => sanitize::text(&e.to_string()),
+        UnitOutcome::Unknown => {
+            "The processes exited, but the port could not be checked afterwards.".into()
+        }
         _ => return None,
     })
 }
@@ -208,7 +214,7 @@ fn exit_for(o: &UnitOutcome) -> i32 {
         }
         UnitOutcome::Failed(ActionError::PermissionDenied) => PERMISSION,
         UnitOutcome::Failed(ActionError::Engine(m)) if m.contains(ENGINE_UNREACHABLE) => ENGINE,
-        UnitOutcome::Failed(_) => UNEXPECTED,
+        UnitOutcome::Failed(_) | UnitOutcome::Unknown => UNEXPECTED,
     }
 }
 
@@ -224,8 +230,7 @@ pub fn combine(outcomes: &[UnitOutcome]) -> i32 {
     }
 }
 
-fn confirm(ctx: &Ctx, prompt: &str) -> bool {
-    let _ = ctx;
+fn confirm(prompt: &str) -> bool {
     eprint!("{prompt} ");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
@@ -238,7 +243,7 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 }
 
 /// The plan in words, one block per unit.
-fn print_plan(ctx: &Ctx, v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Config) {
+fn print_plan(v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Config) {
     for (u, ud) in plan.units.iter().zip(&doc.units) {
         let mut head = format!("Port {}", u.port);
         if let Some((_, d)) = v.listener_doc(&u.target) {
@@ -316,7 +321,6 @@ fn print_plan(ctx: &Ctx, v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Conf
             println!("Note: {w}");
         }
     }
-    let _ = ctx;
 }
 
 fn build_report(
@@ -374,7 +378,7 @@ pub fn run(
     let redact_on = !ctx.g.no_redact && config.general.redact;
     let doc = plan_doc(&v.snap, &plan, config, redact_on);
     if !ctx.g.json {
-        print_plan(ctx, v, &plan, &doc, config);
+        print_plan(v, &plan, &doc, config);
     }
     let finish = |report: Option<ReportDoc>, code: i32| {
         if ctx.g.json {
@@ -427,7 +431,7 @@ pub fn run(
                     }
                 )
             };
-            if !confirm(ctx, &format!("{q} [y/N]")) {
+            if !confirm(&format!("{q} [y/N]")) {
                 ctx.note("Nothing was stopped.");
                 return finish(None, 0);
             }
@@ -453,13 +457,20 @@ pub fn run(
                 ));
             }
         }
-        let report = engine.execute_stop(&plan, &mut |e| {
-            if let StopEvent::Forcing { unit, .. } = e
-                && let Some(f) = forced.get_mut(unit)
-            {
-                *f = true;
-            }
-        });
+        // From here a ctrl-c lets the running unit finish and the log be written (spec 9.6),
+        // then the command exits 130; units not started yet are left alone.
+        let _ctrl_c = crate::interrupt::install();
+        let report = engine.execute_stop_until(
+            &plan,
+            &mut |e| {
+                if let StopEvent::Forcing { unit, .. } = e
+                    && let Some(f) = forced.get_mut(unit)
+                {
+                    *f = true;
+                }
+            },
+            &crate::interrupt::hit,
+        );
         if let Some(e) = &report.log_error {
             ctx.note(&format!("devports: warning: {e}"));
         }
@@ -468,12 +479,25 @@ pub fn run(
     let took = begun.elapsed();
     let report = build_report(&plan, &outcomes, &forced, took);
     if !ctx.g.json {
-        print_outcomes(ctx, &plan, &outcomes, took);
+        print_outcomes(&plan, &outcomes, took);
     }
-    finish(Some(report), combine(&outcomes))
+    let interrupted = crate::interrupt::hit();
+    if interrupted {
+        ctx.note("Interrupted: the stop that was running finished; the rest were not started.");
+    }
+    finish(Some(report), final_code(&outcomes, interrupted))
 }
 
-fn print_outcomes(ctx: &Ctx, plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
+/// 130 when ctrl-c cut the run short (spec 5.2), else the outcomes' code.
+fn final_code(outcomes: &[UnitOutcome], interrupted: bool) -> i32 {
+    if interrupted {
+        INTERRUPTED
+    } else {
+        combine(outcomes)
+    }
+}
+
+fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
     let single = plan.units.len() == 1;
     for (u, o) in plan.units.iter().zip(outcomes) {
         let port = u.port;
@@ -506,7 +530,6 @@ fn print_outcomes(ctx: &Ctx, plan: &StopPlan, outcomes: &[UnitOutcome], took: Du
             }
         }
     }
-    let _ = ctx;
 }
 
 fn caller_cli(force: bool) -> devports_core::engine::Caller {
@@ -514,5 +537,23 @@ fn caller_cli(force: bool) -> devports_core::engine::Caller {
         kind: devports_core::engine::CallerKind::Cli,
         elevated: false,
         force,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_interrupted_run_exits_130_whatever_the_outcomes() {
+        let ok = [UnitOutcome::Stopped];
+        assert_eq!(final_code(&ok, false), 0);
+        assert_eq!(final_code(&ok, true), INTERRUPTED);
+        let skipped = [
+            UnitOutcome::Stopped,
+            UnitOutcome::Failed(ActionError::Refused("interrupted".into())),
+        ];
+        assert_eq!(final_code(&skipped, true), INTERRUPTED);
+        assert_eq!(final_code(&skipped, false), PARTIAL);
     }
 }

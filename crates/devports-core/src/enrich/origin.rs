@@ -16,6 +16,93 @@ fn base(s: &str) -> String {
     norm(s.rsplit(['/', '\\']).next().unwrap_or(s))
 }
 
+/// PowerShell switches that take no value. Any other option is assumed to take one, so an
+/// unknown option never turns its value into a script name.
+const PWSH_SWITCHES: &[&str] = &[
+    "nop",
+    "noprofile",
+    "nol",
+    "nologo",
+    "sta",
+    "mta",
+    "l",
+    "login",
+    "i",
+    "interactive",
+    "h",
+    "help",
+    "?",
+    "noprofileloadtime",
+];
+/// PowerShell flags that run a command or script and exit.
+const PWSH_RUN: &[&str] = &[
+    "c",
+    "command",
+    "f",
+    "file",
+    "e",
+    "ec",
+    "encodedcommand",
+    "cwa",
+    "commandwithargs",
+    "noni",
+    "noninteractive",
+];
+
+/// A PowerShell that is not running a command: no run flag and no positional script or
+/// command, or `-NoExit`, which keeps it interactive afterwards.
+fn pwsh_interactive<'a>(mut args: impl Iterator<Item = &'a String>) -> bool {
+    let mut ran = false;
+    while let Some(a) = args.next() {
+        // `/path/to/script.ps1` on Unix is a script, not a `/flag`.
+        let Some(flag) = a
+            .strip_prefix(['-', '/'])
+            .filter(|f| !f.contains(['/', '\\', '.']))
+        else {
+            ran = true; // A positional script (pwsh) or command (Windows PowerShell).
+            break;
+        };
+        let flag = flag.trim_start_matches('-').to_ascii_lowercase();
+        if matches!(flag.as_str(), "noe" | "noexit") {
+            return true;
+        }
+        if PWSH_RUN.contains(&flag.as_str()) {
+            ran = true;
+        } else if !PWSH_SWITCHES.contains(&flag.as_str()) {
+            args.next();
+        }
+    }
+    !ran
+}
+
+/// A POSIX shell with no `-c` in its options. Option values (`-o pipefail`, `--rcfile f`)
+/// are skipped; the first operand ends the options.
+fn posix_interactive<'a>(mut args: impl Iterator<Item = &'a String>) -> bool {
+    while let Some(a) = args.next() {
+        if a == "--" || !(a.starts_with('-') || a.starts_with('+')) || a.len() < 2 {
+            break;
+        }
+        if let Some(long) = a.strip_prefix("--") {
+            if matches!(long, "rcfile" | "init-file") {
+                args.next();
+            }
+            continue;
+        }
+        // A short-option cluster is a few letters (`-lc`); a longer `-word` is something else.
+        let cluster = &a[1..];
+        if !(cluster.len() <= 3 && cluster.chars().all(|c| c.is_ascii_alphabetic())) {
+            continue;
+        }
+        if a.starts_with('-') && cluster.contains('c') {
+            return false;
+        }
+        if cluster.contains(['o', 'O']) {
+            args.next();
+        }
+    }
+    true
+}
+
 /// A shell that is not running a command: it leads its session, or carries no command flag.
 /// Flags differ per shell family: POSIX `-c` clusters, PowerShell `-Command`/`-File`, cmd `/c`.
 fn interactive(p: &Process) -> bool {
@@ -25,24 +112,10 @@ fn interactive(p: &Process) -> bool {
     let Some(cmd) = &p.cmdline else { return true };
     let args = cmd.iter().skip(1);
     match norm(&p.name).as_str() {
-        "pwsh" | "powershell" => !args.take_while(|a| a.starts_with(['-', '/'])).any(|a| {
-            matches!(
-                a.trim_start_matches(['-', '/'])
-                    .to_ascii_lowercase()
-                    .as_str(),
-                "c" | "command" | "f" | "file" | "e" | "ec" | "encodedcommand" | "noninteractive"
-            )
-        }),
-        "cmd" => !args
-            .into_iter()
-            .any(|a| matches!(a.to_ascii_lowercase().as_str(), "/c" | "/k")),
-        _ => !args.take_while(|a| a.starts_with('-')).any(|a| {
-            let f = &a[1..];
-            !a.starts_with("--")
-                && (1..=3).contains(&f.len())
-                && f.chars().all(|c| c.is_ascii_lowercase())
-                && f.contains('c')
-        }),
+        "pwsh" | "powershell" => pwsh_interactive(args),
+        // `/k` runs the command and stays open: still interactive.
+        "cmd" => !args.into_iter().any(|a| a.eq_ignore_ascii_case("/c")),
+        _ => posix_interactive(args),
     }
 }
 
@@ -179,10 +252,14 @@ fn upsert<'a, 'b>(
     &mut layers[i]
 }
 
-/// The systemd unit of a service, not of a login session or the user manager.
+/// The systemd unit of a service, not of a login session, the user manager or a desktop
+/// app. Apps launched from a desktop run in transient `app-<id>[@<random>].service` units
+/// (like `app-*.scope`): a terminal there is not a service, and stopping that unit would
+/// close the terminal.
 pub(crate) fn service_unit(cgroup: &str) -> Option<&str> {
     let last = cgroup.rsplit('/').next()?;
-    (last.ends_with(".service") && !last.starts_with("user@")).then_some(last)
+    (last.ends_with(".service") && !last.starts_with("user@") && !last.starts_with("app-"))
+        .then_some(last)
 }
 
 pub fn from_container(c: &Container, rules: &Rules) -> Origin {
@@ -289,8 +366,11 @@ pub fn detect(
         upsert(&mut layers, r, r.id.clone(), r.name.clone()).unit = Some(unit.to_string());
     }
 
+    // A layer seen only through a weak marker (`CI`, `VSCODE_PID`) never outranks one with
+    // an ancestor, a strong marker or a unit, whatever its kind.
     let order = |l: &Layer<'_>| {
         (
+            l.anc.is_none() && l.env.is_empty() && l.unit.is_none(),
             prio(l.rule.kind),
             l.rule.shell,
             l.anc.map_or(usize::MAX, |a| a.0),

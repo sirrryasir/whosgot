@@ -168,8 +168,16 @@ pub fn print_listing(
 }
 
 fn tilde(p: &str) -> String {
-    match std::env::var("HOME") {
-        Ok(h) if !h.is_empty() && p.starts_with(&h) => format!("~{}", &p[h.len()..]),
+    short_home(p, std::env::var("HOME").ok().as_deref())
+}
+
+/// Home shortened to `~`, only on a path boundary: `/home/me2` stays as it is.
+fn short_home(p: &str, home: Option<&str>) -> String {
+    let home = home
+        .map(|h| h.trim_end_matches('/'))
+        .filter(|h| !h.is_empty());
+    match home.and_then(|h| p.strip_prefix(h)) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("~{rest}"),
         _ => p.to_string(),
     }
 }
@@ -230,5 +238,19 @@ fn summary(ctx: &Ctx, v: &View, sel: &Selection, idx: &[usize], include_hidden: 
         println!("\n{line}");
     } else {
         eprintln!("{line}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_home;
+
+    #[test]
+    fn home_shortens_only_on_a_path_boundary() {
+        assert_eq!(short_home("/home/me/Dev/x", Some("/home/me")), "~/Dev/x");
+        assert_eq!(short_home("/home/me", Some("/home/me/")), "~");
+        assert_eq!(short_home("/home/me2/x", Some("/home/me")), "/home/me2/x");
+        assert_eq!(short_home("/x", Some("")), "/x");
+        assert_eq!(short_home("/x", None), "/x");
     }
 }

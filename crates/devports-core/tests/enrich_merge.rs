@@ -105,3 +105,43 @@ fn merge_keeps_values_only_for_allowlisted_markers() {
         [("TERM_PROGRAM".to_string(), "vscode".to_string())]
     );
 }
+#[test]
+fn vanished_holder_pids_give_the_vanished_cause() {
+    use devports_core::model::RestrictCause;
+    // The socket names pid 77, which exited before the process list was read.
+    let r = raw(vec![socket("127.0.0.1:3000", &[77], 1000)], vec![]);
+    let l = &run(&r, &Rules::builtin()).listeners[0];
+    assert!(l.process.is_none());
+    assert_eq!(l.restricted.cause, Some(RestrictCause::Vanished));
+    // Another user's socket with no holders stays other-user.
+    let r = raw(vec![socket("127.0.0.1:3000", &[], 0)], vec![]);
+    let l = &run(&r, &Rules::builtin()).listeners[0];
+    assert_eq!(l.restricted.cause, Some(RestrictCause::OtherUser));
+}
+
+#[test]
+fn dangling_holder_pid_beside_a_live_one_is_dropped() {
+    let r = raw(
+        vec![socket("127.0.0.1:3000", &[10, 77], 1000)],
+        vec![process(10, 1, "node")],
+    );
+    let l = &run(&r, &Rules::builtin()).listeners[0];
+    assert_eq!(l.process.map(|k| k.pid), Some(10));
+    assert_eq!(l.holders.len(), 1);
+    assert!(!l.restricted.is_restricted);
+}
+
+#[test]
+fn unknown_start_time_is_not_the_oldest() {
+    // Two unrelated holders: 20 started at a known time, 5 at an unknown one.
+    let mut known = process(20, 1, "node");
+    known.started_at = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(900));
+    let mut unknown = process(5, 1, "node");
+    unknown.started_at = None;
+    let r = raw(
+        vec![socket("0.0.0.0:8000", &[5, 20], 1000)],
+        vec![unknown, known],
+    );
+    let l = &run(&r, &Rules::builtin()).listeners[0];
+    assert_eq!(l.process.map(|k| k.pid), Some(20));
+}

@@ -95,7 +95,8 @@ fn project_filter(v: &View, want: &str) -> Vec<usize> {
     let looks_like_path = want == "." || want.contains('/') || want.contains('\\');
     let root: Option<PathBuf> = if looks_like_path {
         let path = if want == "." {
-            v.me.cwd.clone()
+            // The probe may not read our own cwd; this process knows it.
+            v.me.cwd.clone().or_else(|| std::env::current_dir().ok())
         } else {
             Some(PathBuf::from(want))
         };
@@ -502,6 +503,7 @@ impl Server {
                 session: v.me.session,
                 scope: self.shared.opts.allow_stop,
                 project: v.me.project_root.clone(),
+                server: v.me.server,
             },
             elevated: v.snap.host.elevated,
             force: false,
@@ -582,25 +584,17 @@ impl Server {
                     let v = i.fresh(Depth::Full)?;
                     let held = held_index(&v, port, proto).is_some();
                     let who = caller_for(&me, &v);
-                    // A test bind through the same search the CLI uses; leased and avoided
-                    // ports count as not bindable too.
+                    // A plain test bind: an avoided or leased port is still bindable; the
+                    // lease is reported on its own.
                     let bindable = !held
-                        && i.engine()
-                            .find_free(
-                                &FreePortRequest {
-                                    from: port,
-                                    to: port,
-                                    count: 1,
-                                    proto: match proto {
-                                        ProtoAny::Tcp => Some(Protocol::Tcp),
-                                        ProtoAny::Udp => Some(Protocol::Udp),
-                                        ProtoAny::Any => None,
-                                    },
-                                    ..FreePortRequest::default()
-                                },
-                                &who,
-                            )
-                            .is_ok();
+                        && i.engine().can_bind(
+                            match proto {
+                                ProtoAny::Tcp => Some(Protocol::Tcp),
+                                ProtoAny::Udp => Some(Protocol::Udp),
+                                ProtoAny::Any => None,
+                            },
+                            port,
+                        );
                     let lease = i.engine().lease_of(port);
                     let mine = lease.as_ref().is_some_and(|l| l.holder == who.label());
                     Ok::<_, String>((v, bindable, lease, mine))

@@ -25,27 +25,11 @@ pub fn run(ctx: &Ctx, args: &McpArgs) -> Outcome {
 
 fn serve(ctx: &Ctx, args: &McpArgs) -> Outcome {
     // A config that cannot be read must not widen what an agent may do: fail closed.
-    let (config, broken) = match Config::load(ctx.g.config.as_deref()) {
-        Ok(c) => (c, false),
-        Err(e) => {
-            eprintln!("devports: warning: {e}; serving read-only with defaults.");
-            (Config::default(), true)
-        }
-    };
-    let mut opts = McpOptions::from_config(&config);
-    if broken {
-        opts.read_only = true;
-        opts.allow_stop = McpScope::None;
+    let (config, err) = ctx.config_or_fallback();
+    if let Some(e) = &err {
+        eprintln!("devports: warning: {e}; serving read-only with defaults.");
     }
-    opts.read_only |= args.read_only;
-    if let Some(s) = args.allow_stop {
-        opts.allow_stop = match s {
-            StopScope::None => McpScope::None,
-            StopScope::Mine => McpScope::Mine,
-            StopScope::Project => McpScope::Project,
-            StopScope::User => McpScope::User,
-        };
-    }
+    let opts = options(&config, err.is_some(), args);
     let engine = ctx.engine(config)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -55,6 +39,25 @@ fn serve(ctx: &Ctx, args: &McpArgs) -> Outcome {
     rt.block_on(devports_mcp::serve(engine, opts))
         .map_err(CliError::unexpected)?;
     Ok(0)
+}
+
+/// Flags apply over the config; a broken config wins over both (read-only, no stops).
+fn options(config: &Config, broken: bool, args: &McpArgs) -> McpOptions {
+    let mut opts = McpOptions::from_config(config);
+    opts.read_only |= args.read_only;
+    if let Some(s) = args.allow_stop {
+        opts.allow_stop = match s {
+            StopScope::None => McpScope::None,
+            StopScope::Mine => McpScope::Mine,
+            StopScope::Project => McpScope::Project,
+            StopScope::User => McpScope::User,
+        };
+    }
+    if broken {
+        opts.read_only = true;
+        opts.allow_stop = McpScope::None;
+    }
+    opts
 }
 
 /// What to paste or run for each client. devports never edits another tool's files.
@@ -69,10 +72,32 @@ fn snippet(client: McpClient) -> &'static str {
         }
         McpClient::Gemini => "gemini mcp add devports devports mcp",
         McpClient::Vscode => {
-            "// Add to .vscode/mcp.json\n{\n  \"servers\": {\n    \"devports\": { \"type\": \"stdio\", \"command\": \"devports\", \"args\": [\"mcp\"] }\n  }\n}"
+            "// Add to .mcp.json at the workspace root (or ~/.copilot/mcp-config.json for all workspaces)\n{\n  \"mcpServers\": {\n    \"devports\": { \"type\": \"stdio\", \"command\": \"devports\", \"args\": [\"mcp\"], \"tools\": [\"*\"] }\n  }\n}"
         }
         McpClient::Generic => {
             "Command: devports\nArguments: mcp\nTransport: stdio\nAdd --read-only to leave out tools that change anything."
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::commands::fallback_config;
+
+    #[test]
+    fn stop_broken_config_wins_over_mcp_flags() {
+        let args = McpArgs {
+            read_only: false,
+            allow_stop: Some(StopScope::User),
+            cmd: None,
+        };
+        let o = options(&fallback_config(), true, &args);
+        assert!(o.read_only);
+        assert_eq!(o.allow_stop, McpScope::None);
+        // A good config: the flag applies.
+        let o = options(&Config::default(), false, &args);
+        assert!(!o.read_only);
+        assert_eq!(o.allow_stop, McpScope::User);
     }
 }

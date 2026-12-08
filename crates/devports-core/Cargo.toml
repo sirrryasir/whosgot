@@ -26,3 +26,8 @@ proptest.workspace = true
 devports-core = { workspace = true, features = ["testing"] }
 jsonschema.workspace = true
 insta.workspace = true
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "enrich"
+harness = false

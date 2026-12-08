@@ -1,6 +1,5 @@
 //! `devports log`: every stop devports performed (spec 5.3, 9.5).
 
-use devports_core::config::Config;
 use serde_json::Value;
 
 use super::{Ctx, Outcome};
@@ -8,7 +7,7 @@ use crate::error::CliError;
 use crate::output::json;
 
 pub fn run(ctx: &Ctx) -> Outcome {
-    let Some(dir) = Config::default_state_dir() else {
+    let Some(dir) = ctx.state_dir() else {
         return Err(CliError::unexpected("no state directory on this system"));
     };
     let path = dir.join("actions.log");

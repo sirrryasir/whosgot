@@ -68,7 +68,18 @@ impl Inner {
 
     /// Observe now, whatever the cache says.
     pub(crate) fn refresh(&mut self, depth: Depth) -> Result<Arc<View>, String> {
-        let (snap, _) = self.engine.refresh(depth).map_err(|e| e.to_string())?;
+        let first = self.cached.is_none();
+        let (mut snap, _) = self.engine.refresh(depth).map_err(|e| e.to_string())?;
+        let pid = self.self_pid;
+        if first
+            && snap
+                .processes
+                .iter()
+                .any(|p| p.key.pid == pid && p.cwd.is_none())
+        {
+            // Our own details (cwd, uid) are asked for by key, known only after one observation.
+            snap = self.engine.refresh(depth).map_err(|e| e.to_string())?.0;
+        }
         let docs = SnapshotDoc::from_snapshot(&snap, &DocOptions::default()).listeners;
         let me = Me::resolve(&snap, &self.engine.config().rules, self.self_pid);
         let v = Arc::new(View { snap, docs, me });
@@ -102,7 +113,7 @@ impl Shared {
         let self_pid = opts.self_pid.unwrap_or_else(std::process::id);
         Self {
             inner: Arc::new(Mutex::new(Inner {
-                engine,
+                engine: engine.with_details_for(vec![self_pid]),
                 cached: None,
                 self_pid,
                 leased: Vec::new(),
@@ -177,9 +188,8 @@ where
     sampler.abort();
     let _ = shared
         .run(|i| {
-            for (port, holder) in std::mem::take(&mut i.leased) {
-                i.engine.release_leases(&[port], &holder);
-            }
+            let leased = std::mem::take(&mut i.leased);
+            i.engine.release_leases(&leased);
         })
         .await;
     done?;

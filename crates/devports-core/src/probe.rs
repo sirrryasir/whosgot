@@ -18,7 +18,8 @@ pub struct Want {
 }
 
 impl Want {
-    /// Every tier A source, no tier B details.
+    /// Every tier A source. Probes read tier B details for socket holders and their
+    /// ancestors in the same pass; `process_details` only names extra processes.
     pub fn all() -> Self {
         Self {
             sockets: true,
@@ -56,8 +57,9 @@ pub trait Actuator: Send {
     fn signal(&mut self, target: &ProcKey, sig: Signal) -> Result<(), ActionError>;
     fn signal_group(&mut self, pgid: u32, leader: &ProcKey, sig: Signal)
     -> Result<(), ActionError>;
-    /// Windows: WM_CLOSE or CTRL_BREAK.
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError>;
+    /// Windows: WM_CLOSE or CTRL_BREAK. `unit` is every process the unit stops; a console
+    /// break is only sent when nothing outside it shares the target's console.
+    fn close_gracefully(&mut self, target: &ProcKey, unit: &[ProcKey]) -> Result<(), ActionError>;
     /// Returns the survivors.
     fn wait_exit(&mut self, targets: &[ProcKey], timeout: Duration) -> Vec<ProcKey>;
     fn container_stop(

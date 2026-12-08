@@ -95,3 +95,45 @@ fn project_cache_follows_head_changes() {
     let b = detect(&dir, None, &mut cache).unwrap();
     assert_eq!(b.vcs.unwrap().branch.as_deref(), Some("other"));
 }
+
+#[test]
+fn project_markers_added_after_a_cached_scan_are_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("package.json"), r#"{"name":"demo"}"#).unwrap();
+    // An old directory is memoised; adding a file changes its mtime and so ends the memo.
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    std::fs::create_dir(root.join("a")).unwrap();
+    std::fs::create_dir(root.join("b")).unwrap();
+    std::fs::File::open(&root)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let mut cache = ProjectCache::default();
+    let first = detect(&root.join("a"), None, &mut cache).unwrap();
+    assert_eq!(first.markers, vec!["package.json"]);
+    std::fs::write(root.join("Makefile"), "").unwrap();
+    let second = detect(&root.join("b"), None, &mut cache).unwrap();
+    assert_eq!(second.markers, vec!["package.json", "Makefile"]);
+}
+#[test]
+fn cache_drops_entries_no_refresh_used() {
+    let t = projects();
+    let mut cache = ProjectCache::default();
+    let (used, idle) = (t.path().join("shop/web"), t.path().join("docs-site"));
+    cache.next_refresh();
+    detect(&used, None, &mut cache).unwrap();
+    detect(&idle, None, &mut cache);
+    let full = cache.len();
+    assert!(full > 0);
+    for _ in 0..40 {
+        cache.next_refresh();
+        detect(&used, None, &mut cache).unwrap();
+    }
+    assert!(cache.len() < full, "{} of {full}", cache.len());
+    assert!(!cache.is_empty(), "entries in use stay");
+    for _ in 0..40 {
+        cache.next_refresh();
+    }
+    assert!(cache.is_empty());
+}

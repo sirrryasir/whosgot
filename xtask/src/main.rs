@@ -5,7 +5,8 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("schema") => {
-            let path = devports_core::schema::schema_path();
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../schema/devports.v1.schema.json");
             match std::fs::write(&path, devports_core::schema::schema_json()) {
                 Ok(()) => {
                     println!("wrote {}", path.display());

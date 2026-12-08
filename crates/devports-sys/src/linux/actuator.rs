@@ -46,18 +46,13 @@ impl Identity for ProcIdentity {
                 PIDFD_SIGNAL_PROCESS_GROUP,
             )
         };
-        if r == 0 {
-            return Some(Ok(()));
-        }
-        match Errno::from_io_error(&std::io::Error::last_os_error()) {
-            // Kernel without the flag (EINVAL) or without the syscall: use killpg.
-            Some(Errno::INVAL | Errno::NOSYS) => None,
-            Some(Errno::PERM) => Some(Err(ActionError::PermissionDenied)),
-            Some(Errno::SRCH) => Some(Err(ActionError::NotFound)),
-            other => Some(Err(ActionError::Refused(format!(
-                "group signal failed: {other:?}"
-            )))),
-        }
+        let r = if r == 0 {
+            Ok(())
+        } else {
+            // An unreadable errno is not a reason to fall back to killpg.
+            Err(Errno::from_io_error(&std::io::Error::last_os_error()).unwrap_or(Errno::IO))
+        };
+        classify_group_send(r)
     }
 
     fn handle_signal(&self, t: &ProcKey, sig: Signal) -> Option<Result<(), ActionError>> {
@@ -94,6 +89,20 @@ fn classify_open(r: Result<OwnedFd, Errno>) -> Opened {
     }
 }
 
+/// The answer of a pidfd group send. `None` only where the kernel lacks the flag (EINVAL) or
+/// the syscall (ENOSYS): then the caller checks the group again and uses killpg.
+fn classify_group_send(r: Result<(), Errno>) -> Option<Result<(), ActionError>> {
+    match r {
+        Ok(()) => Some(Ok(())),
+        Err(Errno::INVAL | Errno::NOSYS) => None,
+        Err(Errno::PERM) => Some(Err(ActionError::PermissionDenied)),
+        Err(Errno::SRCH) => Some(Err(ActionError::NotFound)),
+        Err(other) => Some(Err(ActionError::Refused(format!(
+            "group signal failed: {other}"
+        )))),
+    }
+}
+
 fn check_identity(now: Option<u64>, expected: u64) -> Result<(), ActionError> {
     match now {
         None => Err(ActionError::NotFound),
@@ -126,6 +135,27 @@ mod tests {
             classify_open(Err(Errno::SRCH)),
             Opened::Fail(ActionError::NotFound)
         ));
+    }
+
+    #[test]
+    fn stop_group_send_falls_back_to_killpg_only_on_einval_or_enosys() {
+        assert_eq!(classify_group_send(Ok(())), Some(Ok(())));
+        assert_eq!(classify_group_send(Err(Errno::INVAL)), None);
+        assert_eq!(classify_group_send(Err(Errno::NOSYS)), None);
+        assert_eq!(
+            classify_group_send(Err(Errno::PERM)),
+            Some(Err(ActionError::PermissionDenied))
+        );
+        assert_eq!(
+            classify_group_send(Err(Errno::SRCH)),
+            Some(Err(ActionError::NotFound))
+        );
+        for e in [Errno::BADF, Errno::NOMEM, Errno::FAULT] {
+            assert!(matches!(
+                classify_group_send(Err(e)),
+                Some(Err(ActionError::Refused(_)))
+            ));
+        }
     }
 
     #[test]

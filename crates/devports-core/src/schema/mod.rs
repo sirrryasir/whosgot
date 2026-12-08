@@ -8,23 +8,19 @@ pub mod redact;
 pub mod sanitize;
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    Container, Listener, ListenerId, ProcKey, Process, Project, Snapshot, StaleReason, Verdict,
+    Container, Listener, ListenerId, ListenerSource, ProcKey, Process, Project, Snapshot,
+    StaleReason, Verdict,
 };
-use crate::raw::Diagnostic;
+use crate::raw::{Diagnostic, WslNetworking};
 
 pub const SCHEMA_ID: &str = "devports/v1";
-
-/// Where the committed schema file lives (relative to this crate, so only for repo tooling).
-pub fn schema_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/devports.v1.schema.json")
-}
 
 /// What to emit and how.
 #[derive(Debug, Clone)]
@@ -103,7 +99,11 @@ fn path(p: &Path) -> (String, bool) {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct WslDoc {
     pub version: u8,
+    /// Kept from the first schema revision: true when `networking` is `mirrored`.
     pub mirrored: bool,
+    pub distro: Option<String>,
+    /// `nat`, `mirrored` or `unknown`.
+    pub networking: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -181,13 +181,24 @@ impl SnapshotDoc {
             host: HostDoc {
                 os: snap.host.os.clone(),
                 os_version: None,
-                arch: Some(std::env::consts::ARCH.into()),
+                arch: snap
+                    .host
+                    .arch
+                    .clone()
+                    .or_else(|| Some(std::env::consts::ARCH.into())),
                 hostname: sanitize::text(&snap.host.hostname),
                 user,
                 elevated: snap.host.elevated,
                 wsl: snap.host.wsl.as_ref().map(|w| WslDoc {
                     version: w.version,
-                    mirrored: w.mirrored,
+                    mirrored: w.networking == WslNetworking::Mirrored,
+                    distro: w.distro.as_deref().map(sanitize::text),
+                    networking: match w.networking {
+                        WslNetworking::Nat => "nat",
+                        WslNetworking::Mirrored => "mirrored",
+                        WslNetworking::Unknown => "unknown",
+                    }
+                    .into(),
                 }),
             },
             summary: SummaryDoc {
@@ -198,7 +209,10 @@ impl SnapshotDoc {
                 exposed: count(&|l| {
                     matches!(tag(&l.exposure.level).as_str(), "lan" | "vpn" | "public")
                 }),
-                restricted: count(&|l| l.restricted.is_restricted || l.process.is_none()),
+                restricted: count(&|l| {
+                    l.restricted.is_restricted
+                        || (l.process.is_none() && l.source != ListenerSource::Engine)
+                }),
             },
             listeners,
             diagnostics: snap.diagnostics.iter().map(Into::into).collect(),

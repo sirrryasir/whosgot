@@ -42,7 +42,7 @@ pub fn run(ctx: &Ctx, cmd: &ConfigCmd) -> Outcome {
 
 fn path(ctx: &Ctx) -> Outcome {
     let cfg = path_in_use(ctx);
-    let state = Config::default_state_dir();
+    let state = ctx.state_dir();
     let exists = cfg.as_ref().is_some_and(|p| p.exists());
     if ctx.g.json {
         json::print(&json::with_header(serde_json::json!({

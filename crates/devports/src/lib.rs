@@ -7,6 +7,7 @@ mod commands;
 mod elevate;
 mod error;
 mod http_probe;
+mod interrupt;
 mod output;
 mod wire;
 
@@ -68,37 +69,64 @@ fn dispatch(cli: Cli, args: &[OsString]) -> Outcome {
     #[cfg(not(feature = "fake-probe"))]
     let scripted = false;
     if cli.global.elevate && !scripted && !elevate::already_elevated() {
-        return elevate::rerun(args);
+        let config = elevate::invoking_config(cli.global.config.as_deref());
+        let state = cli
+            .global
+            .state_dir
+            .clone()
+            .or_else(devports_core::config::Config::default_state_dir);
+        return elevate::rerun(
+            args,
+            &elevate::Invoker {
+                uid: devports_sys::host_info().uid,
+                config: config.as_deref(),
+                state_dir: state.as_deref(),
+            },
+        );
     }
+    // An elevated run in the invoking user's state directory hands its files back at the end.
+    let give_back = cli
+        .global
+        .state_dir
+        .clone()
+        .filter(|_| !scripted && elevate::already_elevated());
     let ctx = Ctx::new(cli.global);
-    match cli.command {
+    let code = run_command(&ctx, cli.command);
+    if let Some(d) = give_back {
+        elevate::give_back(&d);
+    }
+    code
+}
+
+fn run_command(ctx: &Ctx, command: Option<Command>) -> Outcome {
+    match command {
         None if ctx.out_tty && std::io::stdin().is_terminal() && !ctx.g.json => {
-            commands::tui::run(&ctx)
+            commands::tui::run(ctx)
         }
         None => commands::ls::run(
-            &ctx,
+            ctx,
             &LsArgs {
                 filter: FilterArgs::default(),
                 shape: ShapeArgs::default(),
             },
         ),
-        Some(Command::Ls(a)) => commands::ls::run(&ctx, &a),
-        Some(Command::Who(a)) => commands::who::run(&ctx, &a),
-        Some(Command::Free(a)) => commands::free::run(&ctx, &a),
-        Some(Command::Kill(a)) => commands::kill::run(&ctx, &a),
-        Some(Command::Stale(a)) => commands::stale::run(&ctx, &a),
-        Some(Command::Wait(a)) => commands::wait::run(&ctx, &a),
-        Some(Command::FindFree(a)) => commands::find_free::run(&ctx, &a),
-        Some(Command::Leases { cmd }) => commands::leases::run(&ctx, cmd.as_ref()),
-        Some(Command::Open(a)) => commands::open::run(&ctx, &a),
-        Some(Command::Doctor(a)) => commands::doctor::run(&ctx, &a),
-        Some(Command::Mcp(a)) => commands::mcp::run(&ctx, &a),
-        Some(Command::Config { cmd }) => commands::config::run(&ctx, &cmd),
+        Some(Command::Ls(a)) => commands::ls::run(ctx, &a),
+        Some(Command::Who(a)) => commands::who::run(ctx, &a),
+        Some(Command::Free(a)) => commands::free::run(ctx, &a),
+        Some(Command::Kill(a)) => commands::kill::run(ctx, &a),
+        Some(Command::Stale(a)) => commands::stale::run(ctx, &a),
+        Some(Command::Wait(a)) => commands::wait::run(ctx, &a),
+        Some(Command::FindFree(a)) => commands::find_free::run(ctx, &a),
+        Some(Command::Leases { cmd }) => commands::leases::run(ctx, cmd.as_ref()),
+        Some(Command::Open(a)) => commands::open::run(ctx, &a),
+        Some(Command::Doctor(a)) => commands::doctor::run(ctx, &a),
+        Some(Command::Mcp(a)) => commands::mcp::run(ctx, &a),
+        Some(Command::Config { cmd }) => commands::config::run(ctx, &cmd),
         Some(Command::Completions { shell }) => commands::completions::run(shell),
         Some(Command::Schema { version }) => commands::schema::run(version),
         Some(Command::Man) => commands::man::run(),
-        Some(Command::Log) => commands::log::run(&ctx),
-        Some(Command::Version) => commands::version::run(&ctx),
-        Some(Command::Ctrl { pid }) => commands::ctrl::run(pid),
+        Some(Command::Log) => commands::log::run(ctx),
+        Some(Command::Version) => commands::version::run(ctx),
+        Some(Command::Ctrl { pid, unit }) => commands::ctrl::run(pid, &unit),
     }
 }

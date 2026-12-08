@@ -50,7 +50,25 @@ enum Next {
     Header,
     /// curl `-u user:pass`.
     UserPass,
+    /// The value of `-p`: a password (mysql, sshpass) unless it reads as a port mapping.
+    PortOrPass,
 }
+
+/// Clients whose attached `-pSECRET` is a password.
+const MYSQL: [&str; 9] = [
+    "mysql",
+    "mariadb",
+    "mysqldump",
+    "mysqladmin",
+    "mysqlimport",
+    "mysqlshow",
+    "mysqlcheck",
+    "mysqlpump",
+    "mariadb-dump",
+];
+
+/// Prefixes that negate a word: `--detoken`, `--nopassword` name no secret.
+const NEGATIONS: [&str; 6] = ["de", "un", "no", "non", "dis", "anti"];
 
 /// Parts that end a one-word compound such as `PGPASSWORD` or `githubtoken`.
 const SUFFIXES: [&str; 7] = [
@@ -77,7 +95,11 @@ fn sensitive(name: &str) -> bool {
     // `PWD` alone is the working directory; only MySQL's spelling is a password.
     matches!(split.as_str(), "mysql_pwd" | "mysql-pwd")
         || split.split(['-', '_', '.']).any(|p| {
-            SENSITIVE.contains(&p) || SUFFIXES.iter().any(|s| p.len() > s.len() && p.ends_with(s))
+            SENSITIVE.contains(&p)
+                || SUFFIXES.iter().any(|s| {
+                    p.strip_suffix(s)
+                        .is_some_and(|pre| !pre.is_empty() && !NEGATIONS.contains(&pre))
+                })
         })
 }
 
@@ -100,8 +122,19 @@ fn is_flag(w: &str) -> bool {
 /// Replaces the secret parts of an argument list with `***`.
 pub fn command_line(args: &[String]) -> Vec<String> {
     let mut next = Next::Plain;
+    let mysql = args.first().is_some_and(|a0| {
+        let base = a0.rsplit(['/', '\\']).next().unwrap_or(a0);
+        let base = base.strip_suffix(".exe").unwrap_or(base);
+        MYSQL.contains(&base.to_ascii_lowercase().as_str())
+    });
     args.iter()
-        .map(|arg| {
+        .enumerate()
+        .map(|(i, arg)| {
+            // mysql's attached form `-pSECRET`.
+            if mysql && i > 0 && arg.len() > 2 && arg.starts_with("-p") && !arg.starts_with("--") {
+                next = Next::Plain;
+                return format!("-p{MASK}");
+            }
             let (out, n) = word(arg, next);
             next = n;
             out
@@ -127,6 +160,11 @@ fn word(w: &str, next: Next) -> (String, Next) {
             Next::Secret => return (MASK.into(), Next::Plain),
             Next::Header => return (MASK.into(), Next::Header),
             Next::UserPass => return (user_pass(w), Next::Plain),
+            // A port mapping or a path (`mkdir -p ./dir`) is not a password.
+            Next::PortOrPass if port_like(w) || w.starts_with(['/', '.', '~']) => {
+                return (w.to_string(), Next::Plain);
+            }
+            Next::PortOrPass => return (MASK.into(), Next::Plain),
             Next::Plain => {}
         }
     }
@@ -155,6 +193,7 @@ fn word(w: &str, next: Next) -> (String, Next) {
     if w.starts_with('-') {
         let n = match w {
             "-u" | "--user" => Next::UserPass,
+            "-p" => Next::PortOrPass,
             _ if sensitive(bare) => Next::Secret,
             _ => Next::Plain,
         };
@@ -173,11 +212,69 @@ fn scheme(w: &str) -> bool {
     SCHEMES.iter().any(|s| w.eq_ignore_ascii_case(s))
 }
 
+/// `user:pass` or `user:pass@host` keeps the user and host; `host:port` stays as it is.
 fn user_pass(v: &str) -> String {
-    match v.split_once(':') {
-        Some((user, _)) => format!("{user}:{MASK}"),
-        None => v.to_string(),
+    let Some((user, rest)) = v.split_once(':') else {
+        return v.to_string();
+    };
+    if !rest.contains('@')
+        && !rest.is_empty()
+        && rest.chars().all(|c| c.is_ascii_digit())
+        && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
+    {
+        return v.to_string();
     }
+    match rest.rsplit_once('@') {
+        Some((_, host)) => format!("{user}:{MASK}@{host}"),
+        None => format!("{user}:{MASK}"),
+    }
+}
+
+/// A port or port mapping: `8080`, `8080:80`, `127.0.0.1:8080:80/tcp`, `[::1]:80:80`.
+fn port_like(v: &str) -> bool {
+    let v = ["/tcp", "/udp", "/sctp"]
+        .iter()
+        .find_map(|s| v.strip_suffix(s))
+        .unwrap_or(v);
+    let bracketed = v.contains('[');
+    v.chars().any(|c| c.is_ascii_digit())
+        && v.chars().all(|c| {
+            c.is_ascii_digit()
+                || matches!(c, ':' | '.' | '-' | '[' | ']')
+                || (bracketed && c.is_ascii_hexdigit())
+        })
+}
+
+/// A JSON object or array argument with its secret-named keys masked. `None` if it is not JSON.
+fn json(v: &str) -> Option<String> {
+    let t = v.trim_start();
+    if !t.starts_with('{') && !t.starts_with('[') {
+        return None;
+    }
+    let mut doc: serde_json::Value = serde_json::from_str(v).ok()?;
+    fn walk(x: &mut serde_json::Value) -> bool {
+        match x {
+            serde_json::Value::Object(m) => {
+                let mut changed = false;
+                for (k, val) in m.iter_mut() {
+                    if sensitive(k) && !val.is_null() {
+                        *val = serde_json::Value::String(MASK.into());
+                        changed = true;
+                    } else {
+                        changed |= walk(val);
+                    }
+                }
+                changed
+            }
+            serde_json::Value::Array(a) => a.iter_mut().fold(false, |c, x| walk(x) | c),
+            _ => false,
+        }
+    }
+    if !walk(&mut doc) {
+        return Some(v.to_string());
+    }
+    // Serializing a Value does not fail; mask the whole word rather than leak if it ever did.
+    Some(serde_json::to_string(&doc).unwrap_or_else(|_| MASK.into()))
 }
 
 /// A value with no secret name of its own: token shapes, a whole `Name: value` header,
@@ -185,6 +282,9 @@ fn user_pass(v: &str) -> String {
 fn plain(v: &str) -> String {
     if token_shape(v) {
         return MASK.into();
+    }
+    if let Some(j) = json(v) {
+        return j;
     }
     if let Some((name, _)) = v.split_once(':')
         && secret_header(name)

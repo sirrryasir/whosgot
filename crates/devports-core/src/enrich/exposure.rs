@@ -3,7 +3,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 
 use crate::model::{Bind, BindScope, Exposure, ExposureLevel, FirewallHint};
-use crate::raw::{Interface, InterfaceKind, WslInfo};
+use crate::raw::{Interface, InterfaceKind, WslInfo, WslNetworking};
 
 fn is_bridge(i: &Interface) -> bool {
     let n = i.name.to_ascii_lowercase();
@@ -94,7 +94,10 @@ fn of_scope(s: BindScope) -> ExposureLevel {
 
 /// Widest reach among the binds. A wildcard bind expands to the addresses of every up interface.
 pub fn level(binds: &[Bind], ifaces: &[Interface], wsl: Option<&WslInfo>) -> Exposure {
+    // Reach of the specific binds and of the wildcard binds, kept apart because WSL2 NAT
+    // narrows only the wildcard part.
     let mut level = ExposureLevel::Loopback;
+    let mut wild_level = ExposureLevel::Loopback;
     let mut reachable: Vec<IpAddr> = Vec::new();
     let mut wildcard = false;
     let mut notes = Vec::new();
@@ -111,8 +114,8 @@ pub fn level(binds: &[Bind], ifaces: &[Interface], wsl: Option<&WslInfo>) -> Exp
                 }
                 reachable.push(*a);
                 let l = of_scope(bind_scope(*a, ifaces));
-                if rank(l) > rank(level) {
-                    level = l;
+                if rank(l) > rank(wild_level) {
+                    wild_level = l;
                 }
             }
         } else {
@@ -124,18 +127,27 @@ pub fn level(binds: &[Bind], ifaces: &[Interface], wsl: Option<&WslInfo>) -> Exp
     }
 
     if let (true, Some(w)) = (wildcard, wsl) {
-        if w.version == 2 && !w.mirrored {
-            level = ExposureLevel::Host;
-            notes.push(
-                "WSL2 NAT: reachable from Windows through localhost forwarding, not from the LAN unless a port proxy exists."
-                    .to_string(),
-            );
-        } else if w.version == 2 {
-            notes.push(
+        match (w.version, w.networking) {
+            (2, WslNetworking::Nat) => {
+                wild_level = ExposureLevel::Host;
+                notes.push(
+                    "WSL2 NAT: reachable from Windows through localhost forwarding, not from the LAN unless a port proxy exists."
+                        .to_string(),
+                );
+            }
+            (2, WslNetworking::Mirrored) => notes.push(
                 "WSL2 mirrored networking: the bind is on the Windows host interfaces and the Hyper-V firewall applies."
                     .to_string(),
-            );
+            ),
+            (2, WslNetworking::Unknown) => notes.push(
+                "WSL2 networking mode is unknown (wslinfo not available): reach shown comes from this distro's interfaces and may differ on Windows."
+                    .to_string(),
+            ),
+            _ => {}
         }
+    }
+    if rank(wild_level) > rank(level) {
+        level = wild_level;
     }
 
     Exposure {
@@ -146,6 +158,17 @@ pub fn level(binds: &[Bind], ifaces: &[Interface], wsl: Option<&WslInfo>) -> Exp
         notes,
         warn: false,
     }
+}
+
+/// Whether a socket on `a` and one on `b` (same protocol and port) can take the same
+/// connections: equal addresses, or a wildcard covering the other's family. `::` covers IPv4
+/// too unless it is v6-only (`b_v6_only` is the second socket's flag; unknown counts as dual).
+pub fn overlaps(a: IpAddr, b: IpAddr, b_v6_only: Option<bool>) -> bool {
+    let (a, b) = (a.to_canonical(), b.to_canonical());
+    let covers = |w: IpAddr, o: IpAddr, v6_only: Option<bool>| {
+        w.is_unspecified() && (w.is_ipv4() == o.is_ipv4() || (w.is_ipv6() && v6_only != Some(true)))
+    };
+    a == b || covers(a, b, None) || covers(b, a, b_v6_only)
 }
 
 /// `addr` inside `net` (`192.168.1.0/24`, `fd00::/8`). A malformed network matches nothing.
@@ -183,6 +206,10 @@ pub fn warn(
         "public" => ExposureLevel::Public,
         _ => ExposureLevel::Lan,
     };
+    // A wildcard bind with no interface list has an unknown reach: warn rather than stay quiet.
+    if e.wildcard && ifaces.is_empty() && e.level == ExposureLevel::Loopback {
+        return true;
+    }
     if rank(e.level) < rank(threshold) {
         return false;
     }

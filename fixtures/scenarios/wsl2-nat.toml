@@ -1,0 +1,68 @@
+# Inside a WSL2 distro in NAT mode: a dev server bound to every address, and one on loopback.
+# Windows reaches the wildcard bind through localhost forwarding; the LAN does not.
+[[snapshot]]
+at = "2026-12-08T10:00:00Z"
+
+[snapshot.host]
+hostname = "dev-pc"
+os = "linux"
+uid = 1000
+wsl = { version = 2, distro = "Ubuntu", networking = "nat" }
+
+[[snapshot.interface]]
+name = "lo"
+addrs = ["127.0.0.1", "::1"]
+up = true
+kind_hint = "loopback"
+
+[[snapshot.interface]]
+name = "eth0"
+addrs = ["172.30.1.2"]
+up = true
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "0.0.0.0:3000"
+state = "listen"
+inode = 700300
+uid = 1000
+holders = [4100]
+
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:5432"
+state = "listen"
+inode = 700543
+uid = 1000
+holders = [4200]
+
+[[snapshot.process]]
+pid = 1
+ppid = 0
+start_raw = 1
+started_at = "2026-12-08T09:00:00Z"
+name = "init"
+user = "root"
+uid = 0
+
+[[snapshot.process]]
+pid = 4100
+ppid = 1
+start_raw = 4100
+started_at = "2026-12-08T09:30:00Z"
+name = "node"
+user = "dev"
+uid = 1000
+cwd = "/home/dev/shop/web"
+cmdline = ["node", "server.js"]
+
+[[snapshot.process]]
+pid = 4200
+ppid = 1
+start_raw = 4200
+started_at = "2026-12-08T09:30:00Z"
+name = "postgres"
+user = "dev"
+uid = 1000
+cwd = "/home/dev"
+cmdline = ["postgres"]

@@ -123,6 +123,59 @@ fn turbo_with_other_children_stops_at_runner() {
 }
 
 #[test]
+fn stop_windows_graceful_close_gets_the_unit() {
+    // The console helper refuses a break unless every process on the console is in the unit,
+    // so the actuator must be told the whole unit, not just the target.
+    let mut r = raw(
+        vec![socket("127.0.0.1:3000", &[301], 1000)],
+        vec![
+            win_proc(100, 1, "pwsh", &["pwsh"], ME_SID),
+            win_proc(300, 100, "turbo", &["turbo", "run", "dev"], ME_SID),
+            win_proc(301, 300, "node", &["node", "web.js"], ME_SID),
+            win_proc(302, 300, "node", &["node", "api.js"], ME_SID),
+            win_proc(303, 301, "node", &["node", "worker.js"], ME_SID),
+        ],
+    );
+    r.host = windows_host();
+    r.sockets[0].uid = None;
+    let mut after = r.clone();
+    after.sockets.clear();
+    after.processes.retain(|p| p.pid != 301 && p.pid != 303);
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let act = actuator_for(&r);
+    let mut e = stop_engine(
+        vec![r.clone(), r.clone(), after],
+        &c,
+        dir.path(),
+        act.clone(),
+    );
+    let (snap, _) = e.refresh(Depth::Fast).unwrap();
+    let plan = e.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    );
+    let unit = plan.units[0].processes.clone();
+    assert_eq!(pids(&plan.units[0]), [301, 303]);
+    let report = e.execute_stop(&plan, &mut |_| {});
+    assert_eq!(report.units, [UnitOutcome::Stopped]);
+    let closes: Vec<_> = act
+        .calls()
+        .into_iter()
+        .filter_map(|c| match c {
+            Call::CloseGracefully(t, u) => Some((t.pid, u)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(closes.len(), 2, "{closes:?}");
+    for (_, u) in &closes {
+        assert_eq!(u, &unit);
+    }
+}
+
+#[test]
 fn container_listener_stops_via_engine_never_pid() {
     let mut proxy = process(900, 1, "docker-proxy");
     proxy.uid = Some(0);
@@ -174,7 +227,7 @@ fn container_listener_stops_via_engine_never_pid() {
     )));
     assert!(!calls.iter().any(|c| matches!(
         c,
-        Call::Signal(..) | Call::SignalGroup { .. } | Call::CloseGracefully(_)
+        Call::Signal(..) | Call::SignalGroup { .. } | Call::CloseGracefully(..)
     )));
 }
 

@@ -284,21 +284,121 @@ pub struct ProjectRule {
 }
 
 /// Every given field must hit. Text fields are case-sensitive substrings, or regexes when
-/// wrapped in slashes (`/legacy-.*\.jar/`); `cwd` is a path prefix.
+/// wrapped in slashes (`/legacy-.*\.jar/`); a plain `cwd` is a path prefix.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ProjectMatch {
-    pub cmdline: Option<String>,
-    pub exe: Option<String>,
-    pub cwd: Option<PathBuf>,
+    pub cmdline: Option<Pattern>,
+    pub exe: Option<Pattern>,
+    pub cwd: Option<Pattern>,
     pub port: Option<u16>,
-    pub container: Option<String>,
+    pub container: Option<Pattern>,
+}
+
+/// A `[[project]]` match value: plain text, or a regex when wrapped in slashes. The regex is
+/// compiled once, when the config is read.
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub text: String,
+    re: Option<regex::Regex>,
+    error: Option<String>,
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        String::deserialize(d).map(Pattern::new)
+    }
+}
+
+impl Pattern {
+    pub fn new(text: impl Into<String>) -> Self {
+        let text = text.into();
+        let (re, error) = match regex_body(&text).map(regex::Regex::new) {
+            Some(Ok(r)) => (Some(r), None),
+            Some(Err(e)) => (None, Some(format!("bad regex: {e}"))),
+            None => (None, None),
+        };
+        Self { text, re, error }
+    }
+
+    /// Why the pattern cannot be used: a bad regex, or nothing to match (`""`, `//`).
+    pub fn problem(&self) -> Option<String> {
+        if self.text.trim().is_empty() || regex_body(&self.text).is_some_and(str::is_empty) {
+            return Some("empty pattern".into());
+        }
+        self.error.clone()
+    }
+
+    /// Substring, or regex. A broken regex matches nothing.
+    pub fn matches(&self, have: &str) -> bool {
+        match (&self.re, regex_body(&self.text)) {
+            (Some(re), _) => re.is_match(have),
+            (None, Some(_)) => false,
+            (None, None) => have.contains(&self.text),
+        }
+    }
+
+    /// Path prefix, or regex on the path text.
+    pub fn matches_path(&self, have: &Path) -> bool {
+        if regex_body(&self.text).is_some() {
+            return self.matches(&have.to_string_lossy());
+        }
+        have.starts_with(&self.text)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ProjectMarkers {
     pub add: Vec<String>,
+}
+
+/// Top-level sections of the config file (spec 8.2).
+const SECTIONS: &[&str] = &[
+    "general",
+    "ui",
+    "theme",
+    "keys",
+    "hide",
+    "show",
+    "stale",
+    "stop",
+    "protect",
+    "exposure",
+    "find_free",
+    "containers",
+    "mcp",
+    "log",
+    "project",
+    "project_markers",
+    "framework",
+    "origin",
+];
+
+/// Edits (insert, delete, substitute, swap neighbours) between two short ASCII names.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<u8>, Vec<u8>) = (a.bytes().collect(), b.bytes().collect());
+    let mut d: Vec<Vec<usize>> = (0..=a.len())
+        .map(|i| (0..=b.len()).map(|j| if i == 0 { j } else { i }).collect())
+        .collect();
+    for i in 1..=a.len() {
+        for j in 1..=b.len() {
+            let cost = usize::from(a[i - 1] != b[j - 1]);
+            d[i][j] = (d[i - 1][j] + 1)
+                .min(d[i][j - 1] + 1)
+                .min(d[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                d[i][j] = d[i][j].min(d[i - 2][j - 2] + 1);
+            }
+        }
+    }
+    d[a.len()][b.len()]
 }
 
 /// The pattern inside `/.../`, if the value is slash-wrapped.
@@ -507,21 +607,37 @@ impl Config {
             }
         };
         for k in &unknown {
-            diags.push(warn(
-                "config.unknown_key",
-                format!("{what}: unknown key {k} is ignored"),
-            ));
+            let message = if k.contains('.') {
+                format!("{what}: unknown key {k} is ignored")
+            } else {
+                format!("{what}: unknown section or key [{k}] is ignored")
+            };
+            diags.push(warn("config.unknown_key", message));
         }
 
         // Fail closed: broken protections block stops; a broken MCP section allows none.
-        // A misspelt key under [protect] is a protection the user thinks they have.
-        let mut protect_bad = bad_sections.iter().any(|k| k == "protect")
-            || unknown.iter().any(|k| k.starts_with("protect."));
+        // A misspelt key under [protect], or a misspelt [protect] itself, is a protection the
+        // user thinks they have.
+        let misspelt = |section: &str, max: usize| {
+            unknown.iter().any(|k| {
+                let top = k.split('.').next().unwrap_or(k);
+                top == section || (!SECTIONS.contains(&top) && edit_distance(top, section) <= max)
+            })
+        };
+        let mut protect_bad = bad_sections.iter().any(|k| k == "protect") || misspelt("protect", 2);
         // Same for [mcp]: a typo must not leave the agent with the default scope.
-        if bad_sections.iter().any(|k| k == "mcp") || unknown.iter().any(|k| k.starts_with("mcp."))
-        {
+        if bad_sections.iter().any(|k| k == "mcp") || misspelt("mcp", 1) {
             cfg.mcp.allow_stop = McpScope::None;
             cfg.mcp.read_only = true;
+        }
+        if cfg.protect.processes.iter().any(|p| p.trim().is_empty())
+            || cfg.protect.filters.iter().any(|q| q.trim().is_empty())
+        {
+            protect_bad = true;
+            diags.push(warn(
+                "config.invalid",
+                format!("{what}: [protect] has an empty entry"),
+            ));
         }
         for (list, protect) in [
             (&mut cfg.hide.filters, false),
@@ -546,16 +662,18 @@ impl Config {
 
         cfg.projects.retain(|r| {
             let m = &r.matcher;
-            let bad: Vec<String> = [&m.cmdline, &m.exe, &m.container]
+            let mut bad: Vec<String> = [&m.cmdline, &m.exe, &m.cwd, &m.container]
                 .into_iter()
                 .flatten()
-                .filter_map(|v| regex::Regex::new(regex_body(v)?).err())
-                .map(|e| e.to_string())
+                .filter_map(Pattern::problem)
                 .collect();
+            if r.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
+                bad.push("empty name".into());
+            }
             for e in &bad {
                 diags.push(warn(
                     "config.invalid",
-                    format!("{what}: a [[project]] rule is skipped: bad regex: {e}"),
+                    format!("{what}: a [[project]] rule is skipped: {e}"),
                 ));
             }
             bad.is_empty()

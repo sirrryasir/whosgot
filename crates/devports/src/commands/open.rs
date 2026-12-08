@@ -1,7 +1,5 @@
 //! `devports open <port>` (spec 5.3): open the listener's URL in the default browser.
 
-use std::process::{Command, Stdio};
-
 use devports_core::engine::Depth;
 use devports_core::model::Protocol;
 
@@ -70,32 +68,9 @@ pub fn run(ctx: &Ctx, args: &OpenArgs) -> Outcome {
     Ok(0)
 }
 
+/// The launcher the TUI uses too (spec 3.5), so both open the same browser.
 fn launch(url: &str, wsl: bool) -> Result<(), CliError> {
-    let attempts: Vec<(&str, Vec<&str>)> = if cfg!(target_os = "macos") {
-        vec![("open", vec![url])]
-    } else if cfg!(windows) {
-        vec![("cmd", vec!["/c", "start", "", url])]
-    } else if wsl {
-        vec![
-            ("wslview", vec![url]),
-            ("cmd.exe", vec!["/c", "start", "", url]),
-        ]
-    } else {
-        vec![("xdg-open", vec![url])]
-    };
-    for (prog, argv) in &attempts {
-        let started = Command::new(prog)
-            .args(argv)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        if started.is_ok() {
-            return Ok(());
-        }
-    }
-    Err(
-        CliError::new(UNEXPECTED, "Could not start a browser opener.")
-            .hint(format!("Open {url} yourself, or use --print.")),
-    )
+    devports_tui::open_browser(url, wsl).map_err(|e| {
+        CliError::new(UNEXPECTED, e).hint(format!("Open {url} yourself, or use --print."))
+    })
 }

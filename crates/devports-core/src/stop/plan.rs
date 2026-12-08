@@ -22,6 +22,7 @@ const MAX_DEPTH: usize = 64;
 pub(crate) struct PlanInput<'a> {
     pub config: &'a Config,
     pub self_pid: u32,
+    pub acting_for: Option<u32>,
     pub now: SystemTime,
 }
 
@@ -44,7 +45,22 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(snap: &'a Snapshot, config: &'a Config, self_pid: u32) -> Self {
+    pub fn new(
+        snap: &'a Snapshot,
+        config: &'a Config,
+        self_pid: u32,
+        acting_for: Option<u32>,
+    ) -> Self {
+        let windows = snap.host.os.eq_ignore_ascii_case("windows");
+        // Elevated for a user: that uid is "me". The user name is not known for it, so the
+        // name fallback is off and an unknown uid stays not mine (fail closed).
+        let (me_uid, me_user) = match acting_for.filter(|_| !windows) {
+            Some(u) => (Some(Uid(u.to_string())), None),
+            None => (
+                snap.host.uid.map(|u| Uid(u.to_string())),
+                snap.host.user.clone(),
+            ),
+        };
         let by_pid: HashMap<u32, &Process> =
             snap.processes.iter().map(|p| (p.key.pid, p)).collect();
         let mut children: HashMap<u32, Vec<&Process>> = HashMap::new();
@@ -74,9 +90,9 @@ impl<'a> Ctx<'a> {
             by_pid,
             children,
             self_chain,
-            me_uid: snap.host.uid.map(|u| Uid(u.to_string())),
-            me_user: snap.host.user.clone(),
-            windows: snap.host.os.eq_ignore_ascii_case("windows"),
+            me_uid,
+            me_user,
+            windows,
             protect_bad: parsed.iter().any(Option::is_none),
             protect: parsed.into_iter().flatten().collect(),
         }
@@ -229,6 +245,7 @@ fn blank(target: ListenerId, protocol: Protocol, port: u16, kind: UnitKind) -> S
         refusal: None,
         protocol,
         port,
+        binds: Vec::new(),
         holder: None,
         pgid: None,
         service: None,
@@ -237,11 +254,17 @@ fn blank(target: ListenerId, protocol: Protocol, port: u16, kind: UnitKind) -> S
     }
 }
 
-fn stop_command(s: &ServiceUnit) -> String {
+/// The command that stops a service-managed listener (spec 4.5). `uid` is the user devports
+/// runs as, for a launchd agent's `gui/<uid>` domain; unknown, the shell fills it in.
+pub fn stop_command(s: &ServiceUnit, uid: Option<u32>) -> String {
     match s.manager {
         ServiceManager::Systemd if s.user_scope => format!("systemctl --user stop {}", s.unit),
         ServiceManager::Systemd => format!("sudo systemctl stop {}", s.unit),
-        ServiceManager::Launchd => format!("launchctl bootout {}", s.unit),
+        ServiceManager::Launchd if s.user_scope => {
+            let uid = uid.map_or_else(|| "$(id -u)".to_string(), |u| u.to_string());
+            format!("launchctl bootout gui/{uid}/{}", s.unit)
+        }
+        ServiceManager::Launchd => format!("sudo launchctl bootout system/{}", s.unit),
         ServiceManager::WindowsService => format!("sc stop {}", s.unit),
     }
 }
@@ -344,6 +367,7 @@ fn in_scope(ctx: &Ctx<'_>, l: &Listener, caller: &Caller) -> bool {
         session,
         scope,
         project,
+        ..
     } = &caller.kind
     else {
         return true;
@@ -427,7 +451,11 @@ fn checks(ctx: &Ctx<'_>, l: &Listener, u: &StopUnit, caller: &Caller) -> Vec<Ref
     if let Some(s) = &u.service {
         add(
             RefusalCode::ServiceManaged,
-            format!("Managed by {}. Stop it with: {}", s.unit, stop_command(s)),
+            format!(
+                "Managed by {}. Stop it with: {}",
+                s.unit,
+                stop_command(s, ctx.snap.host.uid)
+            ),
         );
     }
     let holder = u.holder.and_then(|k| ctx.process(&k));
@@ -491,6 +519,7 @@ fn container_units(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopU
     cs.into_iter()
         .map(|c| {
             let mut u = blank(l.id.clone(), l.protocol, l.port, UnitKind::Container);
+            u.binds = l.binds.iter().map(|b| b.address).collect();
             u.container = Some(ContainerRef {
                 id: c.id.clone(),
                 endpoint: c.endpoint.clone(),
@@ -519,6 +548,7 @@ fn units_for(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopUnit> {
     let service = service_of(l, holder);
     let (kind, procs, pgid) = processes(ctx, l, holder, opts.only_listener, service.is_some());
     let mut u = blank(l.id.clone(), l.protocol, l.port, kind);
+    u.binds = l.binds.iter().map(|b| b.address).collect();
     u.processes = procs;
     u.holder = Some(holder.key);
     u.pgid = pgid;
@@ -550,7 +580,12 @@ fn refuse(u: &mut StopUnit, found: Vec<Refusal>, caller: &Caller) {
                 _ => {}
             }
             u.overridden.push(r.code);
-        } else if u.refusal.is_none() {
+        } else if u
+            .refusal
+            .as_ref()
+            .is_none_or(|k| !k.code.is_hard() && r.code.is_hard())
+        {
+            // A hard refusal wins, so callers never offer `--force` for a unit force cannot lift.
             u.refusal = Some(r);
         }
     }
@@ -563,7 +598,7 @@ pub(crate) fn plan(
     caller: &Caller,
     input: &PlanInput<'_>,
 ) -> StopPlan {
-    let ctx = Ctx::new(snap, input.config, input.self_pid);
+    let ctx = Ctx::new(snap, input.config, input.self_pid, input.acting_for);
     let mut units: Vec<StopUnit> = Vec::new();
     let mut seen_procs: BTreeSet<Vec<ProcKey>> = BTreeSet::new();
     let mut seen_containers = BTreeSet::new();
@@ -622,5 +657,6 @@ pub(crate) fn plan(
         units,
         options: opts.clone(),
         caller: caller.label(),
+        seal: 0,
     }
 }

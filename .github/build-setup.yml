@@ -1,0 +1,26 @@
+# Steps dist runs in each build-local-artifacts job right after checkout (dist-workspace.toml
+# `github-build-setup`). The first is the repository gate on the runner's own OS (spec 11.2:
+# nothing is built for a tag that fails it). The second writes the man page and shell completions that `include` puts
+# into every archive (spec 11.2). The host build is enough: the output depends only on the
+# clap definition, not on the target.
+- name: Gate (fmt, clippy, tests, real-OS tests)
+  shell: bash
+  run: |
+    set -euo pipefail
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    cargo test -p devports-sys --features real-os
+- name: Generate man page and completions
+  shell: bash
+  run: |
+    set -euo pipefail
+    out=target/dist-extra
+    mkdir -p "$out/completions"
+    cargo run -q -p devports -- man > "$out/devports.1"
+    cargo run -q -p devports -- completions bash > "$out/completions/devports.bash"
+    cargo run -q -p devports -- completions zsh > "$out/completions/_devports"
+    cargo run -q -p devports -- completions fish > "$out/completions/devports.fish"
+    cargo run -q -p devports -- completions powershell > "$out/completions/_devports.ps1"
+    cargo run -q -p devports -- completions elvish > "$out/completions/devports.elv"
+    cargo run -q -p devports -- completions nushell > "$out/completions/devports.nu"

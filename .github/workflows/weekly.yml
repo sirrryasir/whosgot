@@ -1,0 +1,59 @@
+name: Weekly
+
+# Long runs that do not fit in every push: fuzzing (fuzz/) and a soak of the real-OS tests.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Fuzz (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [redact, rules]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - run: cargo install cargo-fuzz --locked
+      # 20 minutes per target. A crash fails the job and its input is kept below.
+      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=1200
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/
+
+  # Repeats the release-mode real-OS and timing tests to catch flaky stop or probe paths.
+  soak:
+    name: Soak (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Real-OS tests, 20 rounds
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            echo "round $i"
+            cargo test --release -p devports-sys --features real-os
+          done
+      - name: Timing tests (release only)
+        run: cargo test --release -p devports --test perf_smoke

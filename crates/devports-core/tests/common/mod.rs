@@ -51,6 +51,7 @@ pub fn host(os: &str) -> HostInfo {
         elevated: false,
         uid: Some(1000),
         user: None,
+        arch: None,
     }
 }
 

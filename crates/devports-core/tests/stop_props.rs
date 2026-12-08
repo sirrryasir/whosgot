@@ -209,6 +209,7 @@ proptest! {
                     scope: [McpScope::None, McpScope::Mine, McpScope::Project, McpScope::User]
                         [*scope as usize],
                     project: None,
+                    server: None,
                 },
             },
             elevated,

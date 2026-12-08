@@ -1,13 +1,19 @@
-//! The engine thread (spec 9.4): owns the `Engine`, refreshes on a timer, plans and runs stops.
-//! The UI thread never touches the OS; it sends requests and receives events.
+//! The engine thread (spec 9.4): owns the `Engine`, refreshes on a timer and plans stops. Stops
+//! run on their own thread with a second engine, so the list keeps refreshing during a grace
+//! period. The UI thread never touches the OS; it sends requests and receives events.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use std::collections::BTreeMap;
+
 use devports_core::engine::{Caller, CallerKind, Depth, Engine};
-use devports_core::model::ListenerId;
-use devports_core::stop::{StopOptions, StopPlan};
+use devports_core::model::{Listener, ListenerId, Snapshot};
+use devports_core::schema::{RefusalDoc, StopHintDoc, sanitize};
+use devports_core::stop::{StopOptions, StopPlan, UnitKind};
 
 use crate::app::{Event, HttpProbe};
 
@@ -36,10 +42,114 @@ pub fn caller(elevated: bool) -> Caller {
     }
 }
 
+/// What a stop of this one listener would do right now (`listener.stop`, spec 6), planned as
+/// `caller`; `forced` is the same caller with force, for `needs_force`. The CLI uses it too.
+pub fn stop_hint(
+    engine: &Engine,
+    snap: &Snapshot,
+    l: &Listener,
+    caller: &Caller,
+    forced: &Caller,
+) -> StopHintDoc {
+    let opts = StopOptions {
+        many: true,
+        ..StopOptions::default()
+    };
+    let plan = engine.plan_stop(snap, std::slice::from_ref(&l.id), &opts, caller);
+    let Some(u) = plan.units.first() else {
+        return StopHintDoc {
+            allowed: false,
+            method: "none".into(),
+            pids: Vec::new(),
+            container: None,
+            needs_force: false,
+            refusal: None,
+        };
+    };
+    let method = match (u.kind, u.processes.len()) {
+        (UnitKind::Container, _) => "container",
+        (UnitKind::ProcessGroup, _) => "process-group",
+        (UnitKind::ProcessChain, n) if n > 1 => "process-tree",
+        (UnitKind::ProcessChain, _) => "process",
+        (UnitKind::ServiceManaged, _) => "none",
+    };
+    StopHintDoc {
+        allowed: u.refusal.is_none(),
+        method: method.into(),
+        pids: u.processes.iter().map(|k| k.pid).collect(),
+        container: u.container.as_ref().and_then(|c| {
+            snap.containers
+                .iter()
+                .find(|x| x.id == c.id)
+                .map(|x| sanitize::text(&x.name))
+        }),
+        needs_force: u
+            .refusal
+            .as_ref()
+            .is_some_and(|r| r.code.overridable_by(forced, true)),
+        refusal: u.refusal.as_ref().map(|r| RefusalDoc {
+            code: r.code.as_str().into(),
+            message: sanitize::text(&r.message),
+        }),
+    }
+}
+
+/// The stop hint of every listener, for the details pane.
+fn stop_hints(engine: &Engine, snap: &Snapshot) -> BTreeMap<ListenerId, StopHintDoc> {
+    let me = caller(snap.host.elevated);
+    let forced = Caller {
+        force: true,
+        ..me.clone()
+    };
+    snap.listeners
+        .iter()
+        .map(|l| (l.id.clone(), stop_hint(engine, snap, l, &me, &forced)))
+        .collect()
+}
+
 struct Worker {
     engine: Engine,
     out: Sender<Event>,
     probe: Option<HttpProbe>,
+    stops: Sender<StopPlan>,
+}
+
+/// The stop thread, seen from the UI: quitting sets `interrupt`, so the stop ends after the
+/// unit it is running (spec 9.6: a started unit always finishes and is logged).
+pub struct Stops {
+    pub interrupt: Arc<AtomicBool>,
+    pub busy: Arc<AtomicBool>,
+    pub handle: JoinHandle<()>,
+}
+
+/// Runs each plan with `engine`, one at a time, and reports back on `out`. `again` asks the
+/// refresh thread for a new list once a stop is done.
+fn stop_thread(
+    mut engine: Engine,
+    plans: Receiver<StopPlan>,
+    out: Sender<Event>,
+    again: Sender<Request>,
+) -> Stops {
+    let interrupt = Arc::new(AtomicBool::new(false));
+    let busy = Arc::new(AtomicBool::new(false));
+    let (stop, running) = (Arc::clone(&interrupt), Arc::clone(&busy));
+    let handle = std::thread::spawn(move || {
+        while let Ok(plan) = plans.recv() {
+            running.store(true, Ordering::SeqCst);
+            let report =
+                engine.execute_stop_until(&plan, &mut |_| {}, &|| stop.load(Ordering::SeqCst));
+            running.store(false, Ordering::SeqCst);
+            if out.send(Event::StopFinished(plan, report)).is_err() {
+                return;
+            }
+            let _ = again.send(Request::Refresh);
+        }
+    });
+    Stops {
+        interrupt,
+        busy,
+        handle,
+    }
 }
 
 impl Worker {
@@ -48,7 +158,10 @@ impl Worker {
         match self.engine.refresh(depth) {
             Ok((s, d)) => {
                 let added = !d.added.is_empty();
-                if self.out.send(Event::Snapshot(s, d)).is_err() {
+                let hints = stop_hints(&self.engine, &s);
+                if self.out.send(Event::Snapshot(s, d)).is_err()
+                    || self.out.send(Event::StopHints(hints)).is_err()
+                {
                     return false;
                 }
                 if added && depth == Depth::Fast {
@@ -121,13 +234,8 @@ impl Worker {
                         None => true,
                     }
                 }
-                Ok(Request::ExecuteStop(plan)) => {
-                    // shortcut: refreshes wait while a stop runs (grace is a few seconds); the
-                    // UI thread stays responsive. Upgrade with an action worker if it matters.
-                    let report = self.engine.execute_stop(&plan, &mut |_| {});
-                    self.out.send(Event::StopFinished(plan, report)).is_ok()
-                        && self.refresh(Depth::Fast)
-                }
+                // The stop thread is gone only when the UI is.
+                Ok(Request::ExecuteStop(plan)) => self.stops.send(plan).is_ok(),
             };
             if !ok {
                 return;
@@ -136,16 +244,143 @@ impl Worker {
     }
 }
 
-/// Starts the engine thread. Events arrive on `out`; requests go to the returned sender.
+/// Starts the engine thread and the stop thread (with `stopper`, a second engine). Events
+/// arrive on `out`; requests go to the returned sender.
 pub fn spawn(
     engine: Engine,
+    stopper: Engine,
     interval: Duration,
     probe: Option<HttpProbe>,
     out: Sender<Event>,
-) -> (Sender<Request>, JoinHandle<()>) {
+) -> (Sender<Request>, JoinHandle<()>, Stops) {
     let (tx, rx) = channel();
+    let (plans_tx, plans) = channel();
+    // Plans are made by `engine` and run by `stopper`: they must share the plan seal.
+    let stops = stop_thread(
+        stopper.with_seal_of(&engine),
+        plans,
+        out.clone(),
+        tx.clone(),
+    );
     let handle = std::thread::spawn(move || {
-        Worker { engine, out, probe }.run(rx, interval);
+        Worker {
+            engine,
+            out,
+            probe,
+            stops: plans_tx,
+        }
+        .run(rx, interval);
     });
-    (tx, handle)
+    (tx, handle, stops)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::UNIX_EPOCH;
+
+    use devports_core::config::Config;
+    use devports_core::error::ProbeError;
+    use devports_core::probe::{Probe, Want};
+    use devports_core::raw::RawSnapshot;
+    use devports_core::stop::UnitOutcome;
+    use devports_core::testing::{FakeActuator, FakeClock, FakeProbe};
+
+    use super::*;
+
+    fn laptop() -> FakeProbe {
+        let path =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/scenarios/laptop.toml");
+        FakeProbe::from_scenario(path).unwrap()
+    }
+
+    fn engine(probe: Box<dyn Probe>) -> Engine {
+        let at = UNIX_EPOCH + Duration::from_secs(1_796_739_400);
+        Engine::new(
+            probe,
+            Box::new(FakeActuator::default()),
+            Config::default(),
+            Arc::new(FakeClock::new(at)),
+        )
+    }
+
+    /// Each observation waits until `open` sends or is dropped: holds a stop mid-unit.
+    struct Gate {
+        inner: FakeProbe,
+        open: Receiver<()>,
+    }
+
+    impl Probe for Gate {
+        fn observe(&mut self, want: &Want) -> Result<RawSnapshot, ProbeError> {
+            let _ = self.open.recv();
+            self.inner.observe(want)
+        }
+    }
+
+    fn next(events: &Receiver<Event>) -> Event {
+        events
+            .recv_timeout(Duration::from_secs(10))
+            .expect("an event")
+    }
+
+    #[test]
+    fn stop_runs_on_its_own_thread_while_refreshes_continue() {
+        let mut planner = engine(Box::new(laptop()));
+        let (snap, _) = planner.refresh(Depth::Full).unwrap();
+        let id = snap
+            .listeners
+            .iter()
+            .find(|l| l.port == 3210)
+            .unwrap()
+            .id
+            .clone();
+        let plan = planner.plan_stop(&snap, &[id], &StopOptions::default(), &caller(false));
+        assert!(
+            plan.units[0].refusal.is_none(),
+            "{:?}",
+            plan.units[0].refusal
+        );
+
+        let (open, gate) = channel();
+        let stopper = engine(Box::new(Gate {
+            inner: laptop(),
+            open: gate,
+        }));
+        let (out, events) = channel();
+        let (req, worker, stops) = spawn(
+            engine(Box::new(laptop())).with_seal_of(&planner),
+            stopper,
+            Duration::from_millis(5),
+            None,
+            out,
+        );
+        req.send(Request::ExecuteStop(plan)).unwrap();
+        // The stop is held inside its unit, and the list keeps refreshing.
+        let mut snaps = 0;
+        while snaps < 5 {
+            match next(&events) {
+                Event::Snapshot(..) => snaps += 1,
+                Event::StopFinished(..) => panic!("the stop was not held"),
+                _ => {}
+            }
+        }
+        assert!(stops.busy.load(Ordering::SeqCst));
+
+        // Quitting now lets the started unit finish; it is not cut short.
+        stops.interrupt.store(true, Ordering::SeqCst);
+        drop(open);
+        let report = loop {
+            if let Event::StopFinished(_, r) = next(&events) {
+                break r;
+            }
+        };
+        assert!(
+            !matches!(report.units[0], UnitOutcome::Failed(_)),
+            "{:?}",
+            report.units
+        );
+        req.send(Request::Quit).unwrap();
+        worker.join().unwrap();
+        stops.handle.join().unwrap();
+    }
 }

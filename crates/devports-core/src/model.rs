@@ -153,6 +153,8 @@ pub enum RestrictCause {
     Sandbox,
     EngineDenied,
     Unsupported,
+    /// The holder exited while devports was reading it.
+    Vanished,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

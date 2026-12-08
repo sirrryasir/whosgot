@@ -4,11 +4,11 @@
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{CryptoProvider, ring};
+use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme, StreamOwned};
 
@@ -87,19 +87,30 @@ impl ServerCertVerifier for AcceptAny {
     }
 }
 
+/// The client config, built once per process. `ClientConfig::builder()` uses the process
+/// default provider, which comes from the only provider feature enabled here (`ring`).
+fn tls_config() -> std::io::Result<Arc<ClientConfig>> {
+    static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let builder = ClientConfig::builder();
+            let provider = CryptoProvider::get_default()
+                .cloned()
+                .ok_or_else(|| "no TLS crypto provider".to_string())?;
+            Ok(Arc::new(
+                builder
+                    .dangerous()
+                    .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
+                    .with_no_client_auth(),
+            ))
+        })
+        .clone()
+        .map_err(std::io::Error::other)
+}
+
 fn tls_stream(tcp: TcpStream) -> std::io::Result<StreamOwned<ClientConnection, TcpStream>> {
-    let other = |e: rustls::Error| std::io::Error::other(e);
-    // The deprecation is about post-quantum key exchange, which a loopback check does not need.
-    #[allow(deprecated)]
-    let provider = Arc::new(ring::default_provider());
-    let config = ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions()
-        .map_err(other)?
-        .dangerous()
-        .with_custom_certificate_verifier(Arc::new(AcceptAny(provider)))
-        .with_no_client_auth();
     let name = ServerName::try_from("localhost").map_err(std::io::Error::other)?;
-    let conn = ClientConnection::new(Arc::new(config), name).map_err(other)?;
+    let conn = ClientConnection::new(tls_config()?, name).map_err(std::io::Error::other)?;
     Ok(StreamOwned::new(conn, tcp))
 }
 
@@ -240,6 +251,13 @@ mod tests {
     fn refuses_paths_that_could_inject_headers() {
         assert!(valid_path("/health?x=1"));
         assert!(!valid_path("health") && !valid_path("/a b") && !valid_path("/a\r\nHost: x"));
+    }
+
+    #[test]
+    fn tls_config_is_built_once() {
+        let a = tls_config().unwrap();
+        let b = tls_config().unwrap();
+        assert!(Arc::ptr_eq(&a, &b));
     }
 
     #[test]

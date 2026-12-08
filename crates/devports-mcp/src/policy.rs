@@ -33,6 +33,8 @@ pub struct Me {
     pub uid: Option<String>,
     pub cwd: Option<PathBuf>,
     pub project_root: Option<PathBuf>,
+    /// This server's own process, recorded in the leases it takes.
+    pub server: Option<ProcKey>,
 }
 
 fn ancestors<'a>(snap: &'a Snapshot, p: &'a Process) -> Vec<&'a Process> {
@@ -66,6 +68,7 @@ impl Me {
                 uid: host_uid,
                 cwd: None,
                 project_root: None,
+                server: None,
             };
         };
         let o: Origin = origin::detect(&ancestors(snap, p), p, p.cgroup.as_deref(), None, rules);
@@ -76,6 +79,7 @@ impl Me {
             uid: p.uid.as_ref().map(|u| u.0.clone()).or(host_uid),
             cwd: p.cwd.clone(),
             project_root,
+            server: Some(p.key),
         }
     }
 

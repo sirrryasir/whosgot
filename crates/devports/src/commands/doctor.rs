@@ -3,7 +3,7 @@
 use devports_core::config::Config;
 use devports_core::engine::Depth;
 use devports_core::model::Protocol;
-use devports_core::raw::DiagLevel;
+use devports_core::raw::{DiagLevel, WslNetworking};
 use devports_core::schema::{CapabilityDoc, DoctorDoc, ListenerDoc};
 
 use super::{Ctx, Outcome, View, observe_view};
@@ -179,7 +179,7 @@ fn capabilities(ctx: &Ctx, v: &View, config: &Config) -> Vec<CapabilityDoc> {
             None,
         ),
     });
-    out.push(match Config::default_state_dir() {
+    out.push(match ctx.state_dir() {
         Some(d) => cap(
             "State",
             "ok",
@@ -197,6 +197,27 @@ fn capabilities(ctx: &Ctx, v: &View, config: &Config) -> Vec<CapabilityDoc> {
             None,
         ),
     });
+    if let Some(w) = &snap.host.wsl {
+        let mode = match w.networking {
+            WslNetworking::Nat => "NAT networking",
+            WslNetworking::Mirrored => "mirrored networking",
+            WslNetworking::Unknown => "networking mode unknown",
+        };
+        let distro = w
+            .distro
+            .as_deref()
+            .map_or(String::new(), |d| format!(" ({d})"));
+        out.push(if w.version == 1 {
+            cap(
+                "WSL",
+                "limited",
+                format!("WSL1{distro}: support is best effort"),
+                Some("WSL1 has no netlink sock_diag, so devports reads /proc/net and process ids may be missing. WSL2 is fully supported."),
+            )
+        } else {
+            cap("WSL", "ok", format!("WSL{}{distro}, {mode}", w.version), None)
+        });
+    }
     out.push(cap(
         "MCP",
         "info",

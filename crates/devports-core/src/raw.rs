@@ -179,7 +179,19 @@ pub struct Interface {
 pub struct WslInfo {
     pub version: u8,
     #[serde(default)]
-    pub mirrored: bool,
+    pub distro: Option<String>,
+    #[serde(default)]
+    pub networking: WslNetworking,
+}
+
+/// WSL2 networking mode (spec 3.5). `Unknown` when `wslinfo` is missing or says something else.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WslNetworking {
+    Nat,
+    Mirrored,
+    #[default]
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -196,6 +208,9 @@ pub struct HostInfo {
     /// same form as `RawProcess::user` there. Ownership checks use it when `uid` is unknown.
     #[serde(default)]
     pub user: Option<String>,
+    /// The machine architecture (`aarch64` under Rosetta too). `None` means this build's.
+    #[serde(default)]
+    pub arch: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

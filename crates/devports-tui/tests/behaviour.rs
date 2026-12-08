@@ -219,6 +219,37 @@ fn unchanged_snapshot_triggers_no_redraw() {
 }
 
 #[test]
+fn details_pane_redraws_when_the_selected_rows_cpu_changes() {
+    let mut h = h();
+    h.go_to(3210);
+    let id = h.app.cursor_id().unwrap().to_string();
+    let pid = h
+        .snap
+        .listeners
+        .iter()
+        .find(|l| l.id.0 == id)
+        .and_then(|l| l.process)
+        .unwrap()
+        .pid;
+    let mut hotter = h.snap.as_ref().clone();
+    let busy = |s: &mut devports_core::model::Snapshot, pct| {
+        for p in s.processes.iter_mut().filter(|p| p.key.pid == pid) {
+            p.cpu_percent = Some(pct);
+        }
+    };
+    busy(&mut hotter, 42.0);
+    // The table has no CPU column: with details closed there is nothing to draw.
+    h.app.take_dirty();
+    h.apply(hotter.clone());
+    assert!(!h.app.take_dirty());
+    h.code(KeyCode::Enter);
+    h.app.take_dirty();
+    busy(&mut hotter, 43.0);
+    h.apply(hotter);
+    assert!(h.app.take_dirty(), "the details pane shows the new CPU");
+}
+
+#[test]
 fn refusal_dialog_has_no_confirm_key() {
     let mut h = h();
     h.key('a');
@@ -389,4 +420,80 @@ fn pause_mouse_and_refresh_become_commands() {
         h.app.handle(Event::Focus(true)),
         vec![Command::Slow(false), Command::Refresh]
     );
+}
+
+#[test]
+fn nothing_is_drawn_while_unfocused_and_focus_catches_up() {
+    let mut h = h();
+    h.app.take_dirty();
+    h.app.handle(Event::Focus(false));
+    h.app.handle(Event::Resize(120, 40));
+    assert!(!h.app.take_dirty(), "drew while unfocused");
+    h.app.handle(Event::Focus(true));
+    assert!(h.app.take_dirty());
+    // A key press means the terminal has focus, even without a focus report.
+    h.app.handle(Event::Focus(false));
+    h.key('j');
+    assert!(h.app.take_dirty());
+}
+
+#[test]
+fn stop_refused_and_explained_when_config_is_broken() {
+    // The binary's fallback for an unreadable config: defaults with the protect list unknown.
+    let opts = devports_tui::TuiOptions {
+        config_error: Some("config.toml line 3: expected `=`".into()),
+        ..opts()
+    };
+    let mut h = H::with("laptop", (120, 30), opts, false);
+    let cfg = devports_core::config::Config {
+        protect_invalid: true,
+        ..Default::default()
+    };
+    h.engine = engine_with("laptop", cfg);
+    assert!(h.text().contains("Config not used"), "{}", h.text());
+    h.go_to(3210);
+    h.open_stop('x');
+    assert!(h.app.dialog_open());
+    assert!(h.text().contains("could not be read"), "{}", h.text());
+    let cmds = h.key('y');
+    assert!(
+        !cmds.iter().any(|c| matches!(c, Command::ExecuteStop(_))),
+        "{cmds:?}"
+    );
+}
+
+#[test]
+fn a_footer_hint_runs_its_key_when_clicked() {
+    let mut h = h();
+    let text = h.text();
+    let footer = text.lines().last().unwrap().to_string();
+    let at = |hint: &str| footer.find(hint).unwrap() as u16 + 1;
+    h.app.handle(click(at("? help"), 29));
+    // The help popup is open: `q` closes it instead of quitting.
+    assert!(h.key('q').is_empty(), "{footer}");
+    assert_eq!(h.app.handle(click(at("q quit"), 29)), vec![Command::Quit]);
+}
+
+#[test]
+fn details_pane_says_what_a_stop_would_do() {
+    let mut h = h();
+    h.go_to(3210);
+    let me = tui_caller();
+    let forced = devports_core::engine::Caller {
+        force: true,
+        ..me.clone()
+    };
+    let hints = h
+        .snap
+        .listeners
+        .iter()
+        .map(|l| {
+            let hint = devports_tui::stop_hint(&h.engine, &h.snap, l, &me, &forced);
+            (l.id.clone(), hint)
+        })
+        .collect();
+    h.app.handle(Event::StopHints(hints));
+    h.code(KeyCode::Enter);
+    let t = h.text();
+    assert!(t.contains("x stops its process"), "{t}");
 }

@@ -57,6 +57,7 @@ pub struct Failure {
 struct Endpoint {
     addr: String,
     docker: Docker,
+    kind: EngineKind,
 }
 
 pub struct ContainerSource {
@@ -117,8 +118,11 @@ impl ContainerSource {
             }
             let mut got = Vec::new();
             let _ = tokio::time::timeout(deadline, async {
-                while let Some(Ok(x)) = set.join_next().await {
-                    got.push(x);
+                // A probe task that panicked counts as not answering; the others go on.
+                while let Some(r) = set.join_next().await {
+                    if let Ok(x) = r {
+                        got.push(x);
+                    }
                 }
             })
             .await;
@@ -135,7 +139,7 @@ impl ContainerSource {
         results.sort_by_key(|(i, _, _)| *i);
         for (_, addr, r) in results {
             match r {
-                Ok(docker) => src.endpoints.push(Endpoint { addr, docker }),
+                Ok((docker, kind)) => src.endpoints.push(Endpoint { addr, docker, kind }),
                 Err(error) => src.failures.push(Failure {
                     endpoint: addr,
                     error,
@@ -149,7 +153,7 @@ impl ContainerSource {
     pub fn endpoints(&self) -> Vec<(&str, EngineKind)> {
         self.endpoints
             .iter()
-            .map(|e| (e.addr.as_str(), client::engine_kind(&e.addr)))
+            .map(|e| (e.addr.as_str(), e.kind))
             .collect()
     }
 
@@ -170,41 +174,53 @@ impl ContainerSource {
         })
     }
 
-    /// Running containers from every answering endpoint. Fails only when none could be read.
-    pub fn list(&self, deadline: Duration) -> Result<Vec<RawContainer>, ContainerError> {
+    /// Running containers from every answering endpoint, and the endpoints that failed to
+    /// list. Fails only when none could be read; a partial answer keeps its failures so the
+    /// caller can say which engine is missing.
+    pub fn list(
+        &self,
+        deadline: Duration,
+    ) -> Result<(Vec<RawContainer>, Vec<Failure>), ContainerError> {
         if self.endpoints.is_empty() {
             return Err(ContainerError::NoEndpoint);
         }
         let start = Instant::now();
         let mut out = Vec::new();
-        let mut last_err = None;
+        let mut failures = Vec::new();
         for e in &self.endpoints {
             let left = deadline.saturating_sub(start.elapsed());
             match self.block(
-                left + Duration::from_millis(20),
-                client::list(&e.docker, &e.addr, left),
+                left.saturating_add(Duration::from_millis(20)),
+                client::list(&e.docker, &e.addr, e.kind, left),
             ) {
                 Ok(mut v) => out.append(&mut v),
-                Err(err) => last_err = Some(err),
+                Err(error) => failures.push(Failure {
+                    endpoint: e.addr.clone(),
+                    error,
+                }),
             }
         }
-        match (out.is_empty(), last_err) {
-            (true, Some(e)) => Err(e),
-            _ => Ok(out),
+        if out.is_empty()
+            && let Some(f) = failures.pop()
+        {
+            return Err(f.error);
         }
+        Ok((out, failures))
     }
 
     /// Stop through the engine API (never a signal to a pid). `kill` sends SIGKILL.
     pub fn stop(&self, id: &str, timeout: Duration, kill: bool) -> Result<(), ContainerError> {
-        self.on_owner(timeout + Duration::from_secs(5), |d| async move {
-            client::stop(&d, id, timeout, kill).await
-        })
+        self.on_owner(
+            timeout.saturating_add(Duration::from_secs(5)),
+            |d| async move { client::stop(&d, id, timeout, kill).await },
+        )
     }
 
     pub fn restart(&self, id: &str, timeout: Duration) -> Result<(), ContainerError> {
-        self.on_owner(timeout + Duration::from_secs(5), |d| async move {
-            client::restart(&d, id, timeout).await
-        })
+        self.on_owner(
+            timeout.saturating_add(Duration::from_secs(5)),
+            |d| async move { client::restart(&d, id, timeout).await },
+        )
     }
 
     /// Run `f` on the first endpoint that knows the container.
@@ -224,11 +240,21 @@ impl ContainerSource {
     }
 }
 
-async fn ping(addr: &str, limit: Duration) -> Result<Docker, ContainerError> {
+/// Connects and pings within `limit`, then asks `/version` which engine answered with what is
+/// left of it. A version that does not come in time leaves the kind `Other`.
+async fn ping(addr: &str, limit: Duration) -> Result<(Docker, EngineKind), ContainerError> {
+    let start = Instant::now();
     let docker = Docker::connect_with_host(addr).map_err(client::map_error)?;
     match tokio::time::timeout(limit, docker.ping()).await {
-        Ok(Ok(_)) => Ok(docker),
-        Ok(Err(e)) => Err(client::map_error(e)),
-        Err(_) => Err(ContainerError::Timeout),
+        Ok(Ok(_)) => {}
+        Ok(Err(e)) => return Err(client::map_error(e)),
+        Err(_) => return Err(ContainerError::Timeout),
     }
+    let left = limit.saturating_sub(start.elapsed());
+    let version = tokio::time::timeout(left, docker.version())
+        .await
+        .ok()
+        .and_then(Result::ok);
+    let kind = client::kind_from_version(version.as_ref());
+    Ok((docker, kind))
 }

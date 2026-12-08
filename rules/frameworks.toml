@@ -522,6 +522,13 @@ category = "tunnel"
 match = { argv = [["kubectl", "port-forward"]] }
 
 [[rule]]
+id = "wslrelay"
+name = "WSL port forward"
+kind = "proxy"
+category = "tunnel"
+match = { exe = ["wslrelay"] }
+
+[[rule]]
 id = "ngrok"
 name = "ngrok"
 kind = "proxy"

@@ -4,7 +4,21 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+homepage = "https://github.com/devports/devports"
+authors = ["devports contributors"]
 publish = false
+description = "See what holds your local dev ports, and stop it safely"
+
+[package.metadata.dist]
+# publish = false keeps the crate off crates.io for now; dist still releases it.
+dist = true
+
+[package.metadata.wix]
+upgrade-guid = "00054465-7542-4F31-83D9-AB0822307E33"
+path-guid = "C2FD406A-C352-4384-B54B-71F3E6214B9C"
+license = false
+eula = false
 
 [features]
 # Hidden `--scenario <file>`: run against a recorded scenario with fake probe and actuator.
@@ -28,6 +42,9 @@ serde_json.workspace = true
 toml.workspace = true
 # TLS for `wait --https` only: no OpenSSL, and the certificate is deliberately not verified.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

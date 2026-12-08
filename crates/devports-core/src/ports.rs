@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::error::PortError;
-use crate::model::{Lease, Protocol, Snapshot};
+use crate::model::{Lease, ProcKey, Protocol, Snapshot};
 
 /// Longest lease a caller may take.
 pub const MAX_LEASE: Duration = Duration::from_secs(3600);
@@ -54,22 +54,36 @@ pub struct FreePorts {
 /// Leases by port, as stored in `<state_dir>/leases.json`.
 pub type Leases = BTreeMap<u16, Lease>;
 
-/// The live lease on `port` in `<dir>/leases.json`, if any. Reads only.
+/// The live lease on `port` in `<dir>/leases.json`, if any. Reads only, under the lock.
 pub fn lease_at(dir: &std::path::Path, port: u16, now: std::time::SystemTime) -> Option<Lease> {
-    let text = std::fs::read_to_string(dir.join("leases.json")).ok()?;
-    let leases: Leases = serde_json::from_str(&text).ok()?;
+    let leases: Leases = crate::ledger::locked_read(&dir.join("leases.json")).ok()?;
     leases.get(&port).filter(|l| l.expires_at > now).cloned()
 }
 
-/// Drop these ports' leases when `holder` still owns them.
-pub fn release_at(dir: &std::path::Path, ports: &[u16], holder: &str) -> std::io::Result<()> {
+/// The process that keeps a lease alive: the `@<pid>:<start>` suffix an MCP server adds to
+/// its holder label (`Caller::label`).
+pub fn keeper(holder: &str) -> Option<ProcKey> {
+    let (pid, start) = holder.rsplit_once('@')?.1.split_once(':')?;
+    Some(ProcKey {
+        pid: pid.parse().ok()?,
+        start_raw: start.parse().ok()?,
+    })
+}
+
+/// True when the lease names a keeper process that `snapshot` no longer shows.
+pub fn orphaned(lease: &Lease, snapshot: &Snapshot) -> bool {
+    keeper(&lease.holder).is_some_and(|k| !snapshot.processes.iter().any(|p| p.key == k))
+}
+
+/// Drop each `(port, holder)` lease whose holder still owns it, in one locked update.
+pub fn release_at(dir: &std::path::Path, leases: &[(u16, String)]) -> std::io::Result<()> {
     let path = dir.join("leases.json");
-    if !path.exists() {
+    if leases.is_empty() || !path.exists() {
         return Ok(());
     }
     crate::ledger::locked_update(&path, |l: &mut Leases| {
         let before = l.len();
-        l.retain(|p, x| !(ports.contains(p) && x.holder == holder));
+        l.retain(|p, x| !leases.iter().any(|(lp, h)| lp == p && *h == x.holder));
         l.len() != before
     })
     .map(|_: Leases| ())

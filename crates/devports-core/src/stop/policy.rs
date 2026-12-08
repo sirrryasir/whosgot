@@ -4,6 +4,20 @@ use super::RefusalCode;
 use crate::engine::{Caller, CallerKind};
 
 impl RefusalCode {
+    /// No flag or privilege lifts this code (or, for `too-many`, force does not).
+    pub fn is_hard(self) -> bool {
+        matches!(
+            self,
+            RefusalCode::RulesUnavailable
+                | RefusalCode::UnknownOwner
+                | RefusalCode::SelfProcess
+                | RefusalCode::Init
+                | RefusalCode::Boundary
+                | RefusalCode::OutOfScope
+                | RefusalCode::TooMany
+        )
+    }
+
     /// Whether `caller` with `force` (`--force` on the CLI) may go ahead despite this code.
     /// MCP never overrides (7.4 rule 4). The TUI has no `--force`; elevated, it may stop
     /// other users' processes and what the OS refused before. `too-many` is lifted by

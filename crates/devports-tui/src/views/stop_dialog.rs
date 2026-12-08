@@ -125,17 +125,6 @@ fn managed_by(s: &ServiceUnit) -> String {
     format!("It is managed by {what} {}.", sanitize::text(&s.unit))
 }
 
-/// What stops a service-managed listener, for the clipboard (spec 4.5).
-pub fn service_stop_command(s: &ServiceUnit) -> String {
-    let unit = sanitize::text(&s.unit);
-    match s.manager {
-        ServiceManager::Systemd if s.user_scope => format!("systemctl --user stop {unit}"),
-        ServiceManager::Systemd => format!("sudo systemctl stop {unit}"),
-        ServiceManager::Launchd => format!("launchctl bootout {unit}"),
-        ServiceManager::WindowsService => format!("sc stop {unit}"),
-    }
-}
-
 /// A refusal in the TUI's words: the core's text names CLI flags (`--force`, `--elevate`,
 /// `--many`) that do not exist here.
 pub fn tui_message(r: &Refusal, service: Option<&ServiceUnit>) -> String {
@@ -154,6 +143,40 @@ pub fn tui_message(r: &Refusal, service: Option<&ServiceUnit>) -> String {
         RefusalCode::TooMany => "Too many listeners selected at once. Narrow the selection.".into(),
         _ => sanitize::text(&r.message),
     }
+}
+
+/// The unit's processes as the real tree: each under its parent when the parent is in the unit,
+/// depth first, with the depth of each. A process whose parent is outside is a root.
+fn tree(procs: &[ProcKey], ppid: impl Fn(&ProcKey) -> Option<u32>) -> Vec<(usize, ProcKey)> {
+    let inside = |pid: u32| procs.iter().any(|k| k.pid == pid);
+    let parent = |k: &ProcKey| ppid(k).filter(|&pp| pp != k.pid && inside(pp));
+    let mut stack: Vec<(usize, ProcKey)> = procs
+        .iter()
+        .rev()
+        .filter(|k| parent(k).is_none())
+        .map(|k| (0, *k))
+        .collect();
+    let mut out: Vec<(usize, ProcKey)> = Vec::with_capacity(procs.len());
+    while let Some((depth, k)) = stack.pop() {
+        if out.iter().any(|(_, x)| *x == k) {
+            continue;
+        }
+        out.push((depth, k));
+        stack.extend(
+            procs
+                .iter()
+                .rev()
+                .filter(|c| parent(c) == Some(k.pid))
+                .map(|c| (depth + 1, *c)),
+        );
+    }
+    // A parent loop in a damaged process table has no root: list what is left flat.
+    for k in procs {
+        if !out.iter().any(|(_, x)| x == k) {
+            out.push((0, *k));
+        }
+    }
+    out
 }
 
 fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mut Vec<DLine>) {
@@ -234,21 +257,29 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
             ),
             Role::Normal,
         ));
-        for (i, k) in u.processes.iter().enumerate() {
-            let indent = if i == 0 {
+        let ppid = |k: &ProcKey| {
+            cx.snap
+                .processes
+                .iter()
+                .find(|p| p.key == *k)
+                .and_then(|p| p.ppid)
+        };
+        let last = u.processes.last().copied();
+        for (depth, k) in tree(&u.processes, ppid) {
+            let indent = if depth == 0 {
                 String::new()
             } else {
-                format!("{}{} ", "  ".repeat(i - 1), cx.theme.branch())
+                format!("{}{} ", "  ".repeat(depth - 1), cx.theme.branch())
             };
             let mut l = DLine::new(
                 format!(
                     "  {:>6}  {indent}{}",
                     k.pid,
-                    proc_text(cx.snap, k, cx.redact)
+                    proc_text(cx.snap, &k, cx.redact)
                 ),
                 Role::Normal,
             );
-            if u.holder == Some(*k) || (u.holder.is_none() && i + 1 == u.processes.len()) {
+            if u.holder == Some(k) || (u.holder.is_none() && last == Some(k)) {
                 l.right = Some(format!("holds port {}", u.port));
             }
             out.push(l);
@@ -333,7 +364,7 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
         .units
         .iter()
         .find_map(|u| u.service.as_ref())
-        .map(service_stop_command);
+        .map(|s| sanitize::text(&devports_core::stop::stop_command(s, cx.snap.host.uid)));
     let keys = if all_refused {
         let mut k = Vec::new();
         if can_elevate {
@@ -487,5 +518,26 @@ pub fn render(d: &StopDialog, area: Rect, buf: &mut Buffer, theme: Theme) {
             theme.style(Role::Normal),
             inner.right(),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_dialog_draws_siblings_under_their_parent() {
+        let k = |pid| ProcKey { pid, start_raw: 1 };
+        // npm (10) runs sh (11) and node (12); sh runs next (13). 99's parent is outside.
+        let parents = [(10, 1), (11, 10), (12, 10), (13, 11), (99, 5)];
+        let ppid = |key: &ProcKey| parents.iter().find(|p| p.0 == key.pid).map(|p| p.1);
+        let got: Vec<(usize, u32)> = tree(&[k(10), k(11), k(12), k(13), k(99)], ppid)
+            .into_iter()
+            .map(|(d, key)| (d, key.pid))
+            .collect();
+        assert_eq!(got, [(0, 10), (1, 11), (2, 13), (1, 12), (0, 99)]);
+        // A loop in the table still lists every process once.
+        let looped = |key: &ProcKey| Some(if key.pid == 1 { 2 } else { 1 });
+        assert_eq!(tree(&[k(1), k(2)], looped).len(), 2);
     }
 }

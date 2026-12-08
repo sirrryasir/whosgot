@@ -19,6 +19,10 @@ use crate::cli::Global;
 /// How long the container query may take, discovery included (spec 3.6, 9.4).
 pub const CONTAINER_CAP: Duration = Duration::from_millis(250);
 
+/// Extra wait for the container answer when the OS probe used up the cap (spec 3.3: `ls` with
+/// a dead engine stays under 300 ms).
+const CONTAINER_GRACE: Duration = Duration::from_millis(30);
+
 /// Marker in the error text when no engine could be reached; the exit code mapping looks for it.
 pub const ENGINE_UNREACHABLE: &str = "container engine is not reachable";
 
@@ -36,7 +40,7 @@ pub fn build_engine(g: &Global, mut config: Config) -> anyhow::Result<Engine> {
     }
     #[cfg(feature = "fake-probe")]
     if let Some(path) = &g.scenario {
-        return fake::engine(path, config);
+        return Ok(with_state_dir(fake::engine(path, config)?, g));
     }
     let markers = config.rules.env_marker_names();
     let slot: Slot = Arc::default();
@@ -52,11 +56,28 @@ pub fn build_engine(g: &Global, mut config: Config) -> anyhow::Result<Engine> {
         os: devports_sys::actuator(),
         slot,
     });
-    Ok(Engine::new(probe, actuator, config, Arc::new(SystemClock)))
+    // --elevated-for only counts when this process really is elevated; it never widens a
+    // normal run.
+    let acting_for = g
+        .elevated_for
+        .filter(|_| devports_sys::host_info().elevated);
+    let engine =
+        Engine::new(probe, actuator, config, Arc::new(SystemClock)).with_acting_for(acting_for);
+    Ok(with_state_dir(engine, g))
+}
+
+/// `--state-dir`: the invoking user's ledger, leases and actions log (spec 4.12).
+fn with_state_dir(engine: Engine, g: &Global) -> Engine {
+    match &g.state_dir {
+        Some(d) => engine.with_paths(d.clone()),
+        None => engine,
+    }
 }
 
 struct Found {
     list: Result<Vec<RawContainer>, ContainerError>,
+    /// Endpoints that failed to list while another one answered.
+    partial: Vec<String>,
     denied: bool,
 }
 
@@ -81,13 +102,20 @@ impl CompositeProbe {
                 s
             });
             let left = CONTAINER_CAP.saturating_sub(begun.elapsed());
-            let list = src.list(left);
+            let (list, partial) = match src.list(left) {
+                Ok((list, failed)) => (Ok(list), failed.into_iter().map(|f| f.endpoint).collect()),
+                Err(e) => (Err(e), Vec::new()),
+            };
             let denied = src
                 .failures()
                 .iter()
                 .any(|f| matches!(f.error, ContainerError::Denied))
                 || matches!(list, Err(ContainerError::Denied));
-            let _ = tx.send(Found { list, denied });
+            let _ = tx.send(Found {
+                list,
+                partial,
+                denied,
+            });
         });
         rx
     }
@@ -110,9 +138,29 @@ impl Probe for CompositeProbe {
         let Some(rx) = helper else {
             return Ok(raw);
         };
-        let wait = (CONTAINER_CAP + Duration::from_millis(30)).saturating_sub(started.elapsed());
+        // The engine query started before the OS probe; a short grace keeps an answer that is
+        // just arriving when the OS probe ran long, and bounds the wait at cap plus grace.
+        let wait = CONTAINER_CAP
+            .saturating_sub(started.elapsed())
+            .max(CONTAINER_GRACE);
         match rx.recv_timeout(wait) {
-            Ok(Found { list: Ok(list), .. }) => raw.containers = Some(list),
+            Ok(Found {
+                list: Ok(list),
+                partial,
+                ..
+            }) => {
+                raw.containers = Some(list);
+                for endpoint in partial {
+                    raw.diagnostics.push(diag(
+                        "containers.unreachable",
+                        DiagLevel::Info,
+                        &format!(
+                            "The container engine at {endpoint} did not list its containers, so its containers are missing."
+                        ),
+                        "Check that engine, or remove it from the container endpoints in your config.",
+                    ));
+                }
+            }
             Ok(Found { denied: true, .. }) => {
                 raw.containers = Some(proxy_fallback::from_cmdlines(&raw.processes));
                 raw.diagnostics.push(diag(
@@ -173,8 +221,8 @@ impl Actuator for CompositeActuator {
         self.os.signal_group(pgid, leader, sig)
     }
 
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError> {
-        self.os.close_gracefully(target)
+    fn close_gracefully(&mut self, target: &ProcKey, unit: &[ProcKey]) -> Result<(), ActionError> {
+        self.os.close_gracefully(target, unit)
     }
 
     fn wait_exit(&mut self, targets: &[ProcKey], timeout: Duration) -> Vec<ProcKey> {

@@ -1,6 +1,7 @@
 ---
 source: crates/devports-tui/tests/render.rs
-expression: "format!(\"{}\\n{}\", buf_text(&buf), style_dump(&buf))"
+assertion_line: 267
+expression: "format!(\"{}\\n{}\", buf_text(&buf), style_dump(&buf, h.app.theme))"
 ---
  devports   11 listeners   5 hidden   0 stale   5 exposed                         laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -33,31 +34,31 @@ expression: "format!(\"{}\\n{}\", buf_text(&buf), style_dump(&buf))"
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
 
- 0  91..99   dim
- 1   0..100  dim
- 2   3..8    dim
- 2  13..17   dim
- 2  22..29   dim
- 2  36..39   dim
- 2  52..58   dim
- 2  67..69   dim
- 2  76..81   dim
- 2  85..89   dim
- 2  91..95   dim
- 3  13..18  yellow 
- 4  13..18  yellow 
- 5  76..82  green 
- 7  13..18  yellow 
- 8   2..7    bold
- 8  13..18   bold
- 8  22..35   bold
- 8  36..46   bold
- 8  52..63   bold
- 8  67..73   bold
- 8  76..82  green bold
- 8  89..90   bold
- 8  91..94   bold
- 9   0..100  reverse
-11  13..18  yellow 
-12  13..18  yellow 
-28   0..100  dim
+ 0  91..99  muted|restricted
+ 1   0..100 muted|restricted
+ 2   3..8   muted|restricted
+ 2  13..17  muted|restricted
+ 2  22..29  muted|restricted
+ 2  36..39  muted|restricted
+ 2  52..58  muted|restricted
+ 2  67..69  muted|restricted
+ 2  76..81  muted|restricted
+ 2  85..89  muted|restricted
+ 2  91..95  muted|restricted
+ 3  13..18  warn|stale
+ 4  13..18  warn|stale
+ 5  76..82  ok
+ 7  13..18  warn|stale
+ 8   2..7   marked|new
+ 8  13..18  marked|new
+ 8  22..35  marked|new
+ 8  36..46  marked|new
+ 8  52..63  marked|new
+ 8  67..73  marked|new
+ 8  76..82  marked|new ok
+ 8  89..90  marked|new
+ 8  91..94  marked|new
+ 9   0..100 selected
+11  13..18  warn|stale
+12  13..18  warn|stale
+28   0..100 muted|restricted

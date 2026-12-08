@@ -103,7 +103,8 @@ pub(crate) fn uid() -> Option<u32> {
 }
 
 /// The current user's SID string, the same form the process probe puts in
-/// `RawProcess::user`, so stop planning can compare ownership.
+/// `RawProcess::user`, so stop planning can compare ownership. `None` (no process of this
+/// user counts as mine) when it cannot be read or is not a SID.
 pub(crate) fn user() -> Option<String> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     let pid = Pid::from_u32(std::process::id());
@@ -113,5 +114,5 @@ pub(crate) fn user() -> Option<String> {
         true,
         ProcessRefreshKind::nothing().with_user(UpdateKind::Always),
     );
-    sys.process(pid)?.user_id().map(|u| u.to_string())
+    crate::sid::parse(&sys.process(pid)?.user_id()?.to_string())
 }

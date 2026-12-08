@@ -17,12 +17,17 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use super::{Handle, creation_ticks, is_alive, open, start_ticks_alive};
 use crate::sysinfo_procs::{exists, ppid};
+use sysinfo::System;
 
 const ERROR_ACCESS_DENIED: u32 = 5;
 const ERROR_INVALID_PARAMETER: u32 = 87;
 
 /// Opens and verifies identity on the held handle.
-fn open_verified(t: &ProcKey, access: u32) -> Result<Handle, ActionError> {
+fn open_verified(
+    sys: Option<&mut System>,
+    t: &ProcKey,
+    access: u32,
+) -> Result<Handle, ActionError> {
     match open(t.pid, access) {
         Ok(h) => {
             if !is_alive(&h) {
@@ -34,8 +39,9 @@ fn open_verified(t: &ProcKey, access: u32) -> Result<Handle, ActionError> {
         // No process with this pid.
         Err(ERROR_INVALID_PARAMETER) => Err(ActionError::NotFound),
         // Denied: a protected process, or one that is exiting. Only a pid that no longer
-        // exists is reported as gone; one that exists but cannot be queried is a permission issue.
-        Err(ERROR_ACCESS_DENIED) if !exists(t.pid) => Err(ActionError::NotFound),
+        // exists is reported as gone; one that exists, or whose existence cannot be told, is
+        // a permission issue.
+        Err(ERROR_ACCESS_DENIED) if exists(sys, t.pid) == Some(false) => Err(ActionError::NotFound),
         Err(_) => Err(ActionError::PermissionDenied),
     }
 }
@@ -87,16 +93,21 @@ fn close_windows(handle: &Handle, key: ProcKey) -> u32 {
     st.posted
 }
 
-pub(crate) struct OsActuator;
+pub(crate) struct OsActuator {
+    /// Kept between calls: building a process table per check is slow.
+    sys: Option<System>,
+}
 
 pub(crate) fn new() -> OsActuator {
-    OsActuator
+    OsActuator {
+        sys: System::new().ok(),
+    }
 }
 
 impl OsActuator {
-    fn refuse(pid: u32) -> Result<(), ActionError> {
+    fn refuse(&mut self, pid: u32) -> Result<(), ActionError> {
         let mut chain = vec![std::process::id()];
-        while let Some(p) = chain.last().and_then(|p| ppid(*p)) {
+        while let Some(p) = chain.last().and_then(|p| ppid(self.sys.as_mut(), *p)) {
             if p == 0 || chain.contains(&p) || chain.len() > 64 {
                 break;
             }
@@ -113,11 +124,13 @@ impl OsActuator {
 
 impl Actuator for OsActuator {
     fn signal(&mut self, target: &ProcKey, sig: Signal) -> Result<(), ActionError> {
-        Self::refuse(target.pid)?;
+        self.refuse(target.pid)?;
         if sig != Signal::Kill {
-            return self.close_gracefully(target);
+            // Without a plan the unit is the target alone: the narrowest console check.
+            return self.close_gracefully(target, std::slice::from_ref(target));
         }
         let h = open_verified(
+            self.sys.as_mut(),
             target,
             PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
         )?;
@@ -144,20 +157,26 @@ impl Actuator for OsActuator {
         ))
     }
 
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError> {
-        Self::refuse(target.pid)?;
+    fn close_gracefully(&mut self, target: &ProcKey, unit: &[ProcKey]) -> Result<(), ActionError> {
+        self.refuse(target.pid)?;
         // Held until the end of this function, across the window post and the helper.
-        let h = open_verified(target, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        let h = open_verified(self.sys.as_mut(), target, PROCESS_QUERY_LIMITED_INFORMATION)?;
         if close_windows(&h, *target) > 0 {
             return Ok(());
         }
-        // No window: the binary's `__ctrl` helper sends CTRL_BREAK from a console of its own.
+        // No window: the binary's `__ctrl` helper sends CTRL_BREAK from a console of its own,
+        // and only if every process on the target's console is part of this unit.
         verify(&h, target)?;
         let ok = std::env::current_exe()
             .ok()
             .and_then(|exe| {
                 std::process::Command::new(exe)
-                    .args(["__ctrl", &target.pid.to_string()])
+                    .arg("__ctrl")
+                    .arg(target.pid.to_string())
+                    .args(unit.iter().map(|k| k.pid.to_string()))
+                    // A refusal is expected and handled here; keep it off the user's screen.
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
                     .status()
                     .ok()
             })
@@ -166,7 +185,7 @@ impl Actuator for OsActuator {
             Ok(())
         } else {
             Err(ActionError::Unsupported(
-                "no window to close and no console helper".into(),
+                "no window to close, and the console break was not sent".into(),
             ))
         }
     }

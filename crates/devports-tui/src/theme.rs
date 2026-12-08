@@ -17,6 +17,8 @@ pub enum Role {
     Gone,
     Restricted,
     Accent,
+    /// Characters a filter word matched (spec 4.6).
+    Match,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -25,24 +27,36 @@ pub struct Theme {
     pub ascii: bool,
 }
 
-/// Colour rules shared with the CLI (spec 4.9): `NO_COLOR` (any value) and `TERM=dumb` turn it
-/// off, `--color always` and `CLICOLOR_FORCE` force it on, `--color never` forces it off.
+/// The colour rules of spec 4.9, one implementation for the CLI and the TUI. `flag` is
+/// `--color` (`None` for auto). `--color always|never` decide alone. Otherwise `NO_COLOR` (any
+/// value, even empty) turns colour off, then `CLICOLOR_FORCE` (set, not empty, not `0`) turns
+/// it on even off a terminal or with `TERM=dumb`, and else colour follows the terminal:
+/// on for a terminal unless `TERM=dumb`.
 pub fn color_enabled(
     flag: Option<bool>,
+    tty: bool,
     no_color: Option<&str>,
     term: Option<&str>,
     clicolor_force: Option<&str>,
 ) -> bool {
     match flag {
         Some(on) => on,
-        None => {
-            if no_color.is_some() || term == Some("dumb") {
-                clicolor_force.is_some_and(|v| !v.is_empty() && v != "0") && no_color.is_none()
-            } else {
-                true
-            }
-        }
+        None if no_color.is_some() => false,
+        None if clicolor_force.is_some_and(|v| !v.is_empty() && v != "0") => true,
+        None => tty && term != Some("dumb"),
     }
+}
+
+/// `color_enabled` with `NO_COLOR`, `TERM` and `CLICOLOR_FORCE` read from the environment.
+pub fn color_from_env(flag: Option<bool>, tty: bool) -> bool {
+    let env = |k: &str| std::env::var_os(k).map(|v| v.to_string_lossy().into_owned());
+    color_enabled(
+        flag,
+        tty,
+        env("NO_COLOR").as_deref(),
+        env("TERM").as_deref(),
+        env("CLICOLOR_FORCE").as_deref(),
+    )
 }
 
 impl Theme {
@@ -64,6 +78,7 @@ impl Theme {
                 .add_modifier(Modifier::CROSSED_OUT),
             Role::Restricted => plain.add_modifier(Modifier::DIM),
             Role::Accent => c(Color::Cyan),
+            Role::Match => c(Color::Cyan).add_modifier(Modifier::UNDERLINED),
         }
     }
 
@@ -127,11 +142,27 @@ mod tests {
 
     #[test]
     fn colour_rules() {
-        assert!(color_enabled(None, None, Some("xterm"), None));
-        assert!(!color_enabled(None, Some(""), Some("xterm"), None));
-        assert!(!color_enabled(None, None, Some("dumb"), None));
-        assert!(color_enabled(Some(true), Some("1"), None, None));
-        assert!(!color_enabled(Some(false), None, None, None));
-        assert!(!color_enabled(None, Some("1"), None, Some("1")));
+        // Auto: a terminal gets colour, a pipe does not.
+        assert!(color_enabled(None, true, None, Some("xterm"), None));
+        assert!(!color_enabled(None, false, None, Some("xterm"), None));
+        // NO_COLOR with any value, even empty, and TERM=dumb turn it off.
+        assert!(!color_enabled(None, true, Some(""), Some("xterm"), None));
+        assert!(!color_enabled(None, true, Some("1"), Some("xterm"), None));
+        assert!(!color_enabled(None, true, None, Some("dumb"), None));
+        // CLICOLOR_FORCE forces it on, off a terminal and with TERM=dumb, but not over NO_COLOR.
+        assert!(color_enabled(None, false, None, None, Some("1")));
+        assert!(color_enabled(None, true, None, Some("dumb"), Some("1")));
+        assert!(!color_enabled(None, false, None, None, Some("0")));
+        assert!(!color_enabled(None, false, None, None, Some("")));
+        assert!(!color_enabled(None, true, Some("1"), None, Some("1")));
+        // --color always and never decide alone.
+        assert!(color_enabled(
+            Some(true),
+            false,
+            Some("1"),
+            Some("dumb"),
+            None
+        ));
+        assert!(!color_enabled(Some(false), true, None, None, Some("1")));
     }
 }

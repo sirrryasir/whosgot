@@ -13,6 +13,24 @@ pub(crate) fn uid() -> Option<u32> {
     Some(rustix::process::getuid().as_raw())
 }
 
+/// Running as x86_64 under Rosetta on an Apple silicon Mac (`sysctl.proc_translated`).
+pub(crate) fn translated() -> bool {
+    let mut v: libc::c_int = 0;
+    let mut len = std::mem::size_of::<libc::c_int>();
+    // SAFETY: the name is a NUL-terminated literal, `v` and `len` are valid for writes and
+    // `len` holds the size of `v`; no new value is set.
+    let r = unsafe {
+        libc::sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&raw mut v).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    r == 0 && v == 1
+}
+
 /// Unix compares ownership by uid, which is always known here.
 pub(crate) fn user() -> Option<String> {
     None

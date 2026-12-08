@@ -24,6 +24,7 @@ fn mcp(scope: McpScope, session: Option<u32>) -> CallerKind {
         session: session.map(key),
         scope,
         project: None,
+        server: None,
     }
 }
 
@@ -440,4 +441,171 @@ fn windows_ownership_compares_sids() {
     let system = windows(win_proc(200, 100, "httpd", &["httpd"], "S-1-5-18"), 80);
     let (_, p) = plan_with(system, Config::default(), &[80], &cli_caller(false, false));
     assert_eq!(code(&p), Some(RefusalCode::SystemPort));
+}
+
+#[test]
+fn stop_wslrelay_listener_is_boundary_never_overridden_and_labelled_wsl_tunnel() {
+    use devports_core::model::{Category, OriginKind};
+    let r = one(
+        sproc(200, 100, "wslrelay.exe", &["wslrelay.exe"], None),
+        3000,
+        1000,
+    );
+    for (force, elevated) in [(false, false), (true, true)] {
+        let (snap, p) = plan_with(
+            r.clone(),
+            Config::default(),
+            &[3000],
+            &cli_caller(force, elevated),
+        );
+        assert_eq!(code(&p), Some(RefusalCode::Boundary), "force={force}");
+        assert!(p.units[0].overridden.is_empty());
+        let l = snap.listeners.iter().find(|l| l.port == 3000).unwrap();
+        assert_eq!(l.category, Category::Tunnel);
+        assert_eq!(l.origin.kind, OriginKind::Service);
+        assert_eq!(l.origin.id.as_deref(), Some("wsl"));
+    }
+}
+
+#[test]
+fn stop_critical_and_boundary_unit_reports_the_hard_refusal() {
+    // dockerd is on the protected list (critical) and is the Docker boundary.
+    let r = one(sproc(200, 100, "dockerd", &["dockerd"], None), 2375, 1000);
+    for (force, elevated) in [(false, false), (true, true)] {
+        let (_, p) = plan_with(
+            r.clone(),
+            Config::default(),
+            &[2375],
+            &cli_caller(force, elevated),
+        );
+        let c = code(&p).unwrap();
+        assert_eq!(c, RefusalCode::Boundary, "force={force}");
+        // The CLI prints "--force overrides this rule." only when this is true.
+        assert!(!c.overridable_by(&cli_caller(true, true), true));
+    }
+}
+
+#[test]
+fn stop_elevated_for_counts_the_users_processes_not_roots() {
+    // devports runs as root (sudo) on behalf of uid 1000: the job on 3000 is the user's, the
+    // node on 3001 is root's.
+    let g = Some(200);
+    let mut admin = sproc(300, 1, "node", &["node", "admin.js"], Some(300));
+    admin.uid = Some(0);
+    admin.user = Some("root".into());
+    let mut r = raw(
+        vec![
+            socket("127.0.0.1:3000", &[201], 1000),
+            socket("127.0.0.1:3001", &[300], 0),
+        ],
+        vec![
+            login_shell(100, 1),
+            sproc(200, 100, "npm", &["npm", "run", "dev"], g),
+            sproc(201, 200, "node", &["node", "server.js"], g),
+            admin,
+        ],
+    );
+    r.host.uid = Some(0);
+    r.host.user = Some("root".into());
+    r.host.elevated = true;
+    let c = clock();
+    let dir = TempDir::new().unwrap();
+    let plan = |acting_for: Option<u32>, port: u16| {
+        let mut e = stop_engine_cfg(
+            vec![r.clone()],
+            &c,
+            dir.path(),
+            actuator_for(&r),
+            Config::default(),
+        )
+        .with_acting_for(acting_for);
+        let (snap, _) = e.refresh(Depth::Fast).unwrap();
+        e.plan_stop(
+            &snap,
+            &[lid(&snap, port)],
+            &StopOptions::default(),
+            &cli_caller(false, true),
+        )
+    };
+
+    // Without it, root is "me": the user's job is someone else's.
+    assert_eq!(code(&plan(None, 3000)), Some(RefusalCode::OtherUser));
+
+    // With it, the user's job is theirs and stops as its process group.
+    let p = plan(Some(1000), 3000);
+    assert_eq!(p.units[0].refusal, None);
+    assert_eq!(p.units[0].kind, UnitKind::ProcessGroup);
+    // Root's own process does not become the user's: it still needs --force.
+    assert_eq!(code(&plan(Some(1000), 3001)), Some(RefusalCode::OtherUser));
+
+    // Windows owns by SID: a uid there is ignored, nothing widens.
+    let mut w = r.clone();
+    w.host = windows_host();
+    let mut e = stop_engine_cfg(
+        vec![w.clone()],
+        &c,
+        dir.path(),
+        actuator_for(&w),
+        Config::default(),
+    )
+    .with_acting_for(Some(1000));
+    let (snap, _) = e.refresh(Depth::Fast).unwrap();
+    let p = e.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, true),
+    );
+    assert_eq!(code(&p), Some(RefusalCode::OtherUser));
+}
+
+#[test]
+fn stop_desktop_app_unit_is_not_service_managed() {
+    // A dev server in a terminal the desktop started as a transient app unit: the terminal's
+    // unit is not a service, so the server stops like any other process.
+    for unit in [
+        "app-org.kde.konsole@0a1b2c3d.service",
+        "app-gnome-kitty-4242.service",
+    ] {
+        let mut h = sproc(200, 100, "node", &["node", "server.js"], Some(200));
+        h.cgroup = Some(format!(
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}"
+        ));
+        let r = raw(
+            vec![socket("127.0.0.1:3000", &[200], 1000)],
+            vec![login_shell(100, 1), h],
+        );
+        let (_, p) = plan_with(r, Config::default(), &[3000], &cli_caller(false, false));
+        let u = &p.units[0];
+        assert_ne!(u.kind, UnitKind::ServiceManaged, "{unit}");
+        assert_eq!(u.refusal, None, "{unit}");
+        assert_eq!(u.service, None, "{unit}");
+    }
+}
+
+#[test]
+fn stop_service_commands_name_the_launchd_domain() {
+    use devports_core::model::{ServiceManager, ServiceUnit};
+    use devports_core::stop::stop_command;
+    let unit = |manager, user_scope| ServiceUnit {
+        manager,
+        unit: "com.example.web".into(),
+        user_scope,
+    };
+    assert_eq!(
+        stop_command(&unit(ServiceManager::Launchd, true), Some(501)),
+        "launchctl bootout gui/501/com.example.web"
+    );
+    assert_eq!(
+        stop_command(&unit(ServiceManager::Launchd, true), None),
+        "launchctl bootout gui/$(id -u)/com.example.web"
+    );
+    assert_eq!(
+        stop_command(&unit(ServiceManager::Launchd, false), Some(501)),
+        "sudo launchctl bootout system/com.example.web"
+    );
+    assert_eq!(
+        stop_command(&unit(ServiceManager::Systemd, true), Some(1000)),
+        "systemctl --user stop com.example.web"
+    );
 }

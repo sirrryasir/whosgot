@@ -1,0 +1,231 @@
+---
+source: crates/devports-core/tests/golden.rs
+expression: doc(name)
+---
+{
+  "schema": "devports/v1",
+  "generated_at": "[taken_at]",
+  "tool": {
+    "name": "devports",
+    "version": "0.1.0"
+  },
+  "host": {
+    "os": "linux",
+    "os_version": null,
+    "arch": "[arch]",
+    "hostname": "dev-pc",
+    "user": "dev",
+    "elevated": false,
+    "wsl": {
+      "version": 2,
+      "mirrored": false,
+      "distro": "Ubuntu",
+      "networking": "nat"
+    }
+  },
+  "summary": {
+    "total": 2,
+    "shown": 2,
+    "hidden": 0,
+    "stale": 0,
+    "exposed": 0,
+    "restricted": 0
+  },
+  "listeners": [
+    {
+      "id": "tcp:3000:4100:4100",
+      "protocol": "tcp",
+      "port": 3000,
+      "source": "os",
+      "binds": [
+        {
+          "address": "0.0.0.0",
+          "family": "ipv4",
+          "interface": null,
+          "scope": "wildcard",
+          "v6_only": null
+        }
+      ],
+      "url": "http://localhost:3000",
+      "category": "unknown",
+      "hidden_by_default": false,
+      "uptime_secs": 1800,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 4100,
+        "started_at": "2026-12-08T09:30:00Z",
+        "ppid": 1,
+        "name": "node",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "node",
+          "server.js"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev/shop/web",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          4100
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": null,
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "host",
+        "wildcard": true,
+        "reachable": [
+          "172.30.1.2"
+        ],
+        "firewall": "unknown",
+        "notes": [
+          "WSL2 NAT: reachable from Windows through localhost forwarding, not from the LAN unless a port proxy exists."
+        ]
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T10:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    },
+    {
+      "id": "tcp:5432:4200:4200",
+      "protocol": "tcp",
+      "port": 5432,
+      "source": "os",
+      "binds": [
+        {
+          "address": "127.0.0.1",
+          "family": "ipv4",
+          "interface": "lo",
+          "scope": "loopback",
+          "v6_only": null
+        }
+      ],
+      "url": null,
+      "category": "database",
+      "hidden_by_default": false,
+      "uptime_secs": 1800,
+      "owner": {
+        "uid": "1000",
+        "user": "dev"
+      },
+      "process": {
+        "pid": 4200,
+        "started_at": "2026-12-08T09:30:00Z",
+        "ppid": 1,
+        "name": "postgres",
+        "title": null,
+        "exe": null,
+        "exe_deleted": false,
+        "cmdline": [
+          "postgres"
+        ],
+        "cmdline_redacted": false,
+        "cwd": "/home/dev",
+        "cwd_deleted": false,
+        "path_lossy": false,
+        "user": "dev",
+        "uid": "1000",
+        "pgid": null,
+        "tty": null,
+        "cpu_percent": null,
+        "cpu_time_secs": null,
+        "rss_bytes": null,
+        "holders": [
+          4200
+        ],
+        "restricted": {
+          "is_restricted": false,
+          "missing": [],
+          "cause": null
+        }
+      },
+      "project": null,
+      "framework": {
+        "id": "postgres",
+        "name": "PostgreSQL",
+        "version": null,
+        "kind": "database",
+        "confidence": "high",
+        "evidence": [
+          "exe: postgres"
+        ]
+      },
+      "container": null,
+      "origin": {
+        "kind": "unknown",
+        "id": null,
+        "name": null,
+        "via": [],
+        "confidence": "low",
+        "evidence": [],
+        "session": null,
+        "orphaned": false,
+        "chain": []
+      },
+      "exposure": {
+        "level": "loopback",
+        "wildcard": false,
+        "reachable": [],
+        "firewall": "unknown",
+        "notes": []
+      },
+      "activity": {
+        "connections": 0,
+        "last_active_at": null,
+        "observed_since": "2026-12-08T10:00:00Z",
+        "samples": 1
+      },
+      "staleness": {
+        "verdict": "unknown",
+        "idle_secs": 0,
+        "confidence": "low",
+        "reasons": []
+      },
+      "service": null,
+      "lease": null,
+      "stop": null
+    }
+  ],
+  "diagnostics": []
+}

@@ -6,6 +6,7 @@ mod plan;
 mod policy;
 
 use std::fmt;
+use std::net::IpAddr;
 
 use serde::Serialize;
 use std::time::{Duration, SystemTime};
@@ -15,6 +16,7 @@ use crate::model::{ListenerId, ProcKey, Protocol, ServiceUnit};
 use crate::probe::{ContainerRef, Signal};
 
 pub(crate) use execute::execute;
+pub use plan::stop_command;
 pub(crate) use plan::{PlanInput, plan};
 
 /// How long a plan stays valid (spec 7.4), for every surface. A TUI dialog left open longer
@@ -144,6 +146,9 @@ pub struct StopUnit {
     pub refusal: Option<Refusal>,
     pub protocol: Protocol,
     pub port: u16,
+    /// The listener's addresses at plan time. Verification only looks at sockets on these
+    /// (an IPv4 socket is not the `::1` one). Empty: any socket on the port.
+    pub binds: Vec<IpAddr>,
     /// The primary holder at plan time; execution aborts when it changed.
     pub holder: Option<ProcKey>,
     /// Set for `ProcessGroup`: signals go to `kill(-pgid)`.
@@ -165,6 +170,10 @@ pub struct StopPlan {
     pub options: StopOptions,
     /// Which surface planned it, for the actions log: `tui`, `cli`, `mcp:<pid>:<start>`.
     pub caller: String,
+    /// Set by the engine that planned it; execution refuses a plan it did not make or that
+    /// was changed after planning.
+    #[serde(skip)]
+    pub(crate) seal: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -219,6 +228,9 @@ pub enum UnitOutcome {
         parent: Option<ProcKey>,
     },
     Failed(ActionError),
+    /// The processes exited but no observation succeeded afterwards, so whether the port is
+    /// free is not known.
+    Unknown,
 }
 
 impl UnitOutcome {
@@ -231,6 +243,7 @@ impl UnitOutcome {
             UnitOutcome::Survived(_) => "survived",
             UnitOutcome::Respawned { .. } => "respawned",
             UnitOutcome::Failed(_) => "failed",
+            UnitOutcome::Unknown => "unknown",
         }
     }
 }

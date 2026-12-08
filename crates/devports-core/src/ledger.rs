@@ -135,6 +135,21 @@ pub(crate) fn read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> 
     }
 }
 
+/// Read a JSON state file under a shared lock on `<path>.lock`, so it is never seen half
+/// way through a `locked_update`. A missing file is the default value and takes no lock.
+pub(crate) fn locked_read<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(with_suffix(path, ".lock"))?;
+    lock.lock_shared()?;
+    read(path)
+}
+
 /// Read, change and atomically rewrite a JSON state file under an exclusive lock on
 /// `<path>.lock` (the data file itself is replaced by rename, so it cannot carry the lock).
 /// `f` returns whether it changed anything; if not, the file is not rewritten.

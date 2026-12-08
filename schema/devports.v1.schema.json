@@ -2171,8 +2171,19 @@
     },
     "WslDoc": {
       "properties": {
+        "distro": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "mirrored": {
+          "description": "Kept from the first schema revision: true when `networking` is `mirrored`.",
           "type": "boolean"
+        },
+        "networking": {
+          "description": "`nat`, `mirrored` or `unknown`.",
+          "type": "string"
         },
         "version": {
           "format": "uint8",
@@ -2182,7 +2193,9 @@
         }
       },
       "required": [
+        "distro",
         "mirrored",
+        "networking",
         "version"
       ],
       "type": "object"

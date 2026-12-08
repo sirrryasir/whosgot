@@ -126,9 +126,35 @@ name = "VS Code"
 kind = "ide"
 boundary = true
 tool = true
-exe = ["code", "code helper", "code-server", "codium"]
+exe = ["code", "code helper", "code-server"]
 weak_env = ["VSCODE_PID", "VSCODE_IPC_HOOK_CLI"]
-env_all = [{ name = "TERM_PROGRAM", equals = "vscode" }, { name = "VSCODE_GIT_ASKPASS_NODE", not_contains = "cursor" }]
+env_all = [
+  { name = "TERM_PROGRAM", equals = "vscode" },
+  { name = "VSCODE_GIT_ASKPASS_NODE", not_contains = "cursor" },
+  { name = "VSCODE_GIT_ASKPASS_NODE", not_contains = "windsurf" },
+  { name = "VSCODE_GIT_ASKPASS_NODE", not_contains = "codium" },
+]
+
+# VS Code forks set TERM_PROGRAM=vscode too; the askpass helper path names the fork.
+[[rule]]
+id = "windsurf"
+name = "Windsurf"
+kind = "ide"
+boundary = true
+tool = true
+confirmed = false
+exe = ["windsurf", "windsurf helper"]
+env_all = [{ name = "TERM_PROGRAM", equals = "vscode" }, { name = "VSCODE_GIT_ASKPASS_NODE", contains = "windsurf" }]
+
+[[rule]]
+id = "vscodium"
+name = "VSCodium"
+kind = "ide"
+boundary = true
+tool = true
+confirmed = false
+exe = ["codium", "vscodium", "codium helper", "vscodium helper"]
+env_all = [{ name = "TERM_PROGRAM", equals = "vscode" }, { name = "VSCODE_GIT_ASKPASS_NODE", contains = "codium" }]
 
 [[rule]]
 id = "jetbrains"
@@ -225,6 +251,14 @@ kind = "service"
 boundary = true
 parent_only = true
 exe = ["services"]
+
+# Windows side: wslrelay.exe forwards listeners from a running WSL distro (spec 3.5).
+[[rule]]
+id = "wsl"
+name = "WSL"
+kind = "service"
+boundary = true
+exe = ["wslrelay"]
 
 [[rule]]
 id = "cron"

@@ -8,7 +8,8 @@ use devports_core::rules::Rules;
 use devports_core::schema::{self, DocOptions, SnapshotDoc, redact, sanitize};
 use devports_core::testing::FakeProbe;
 
-const SCENARIOS: [&str; 7] = [
+const SCENARIOS: [&str; 8] = [
+    "wsl2-nat",
     "laptop",
     "empty",
     "restricted",
@@ -74,6 +75,11 @@ fn golden_orphans() {
 }
 
 #[test]
+fn golden_wsl2_nat() {
+    golden("wsl2-nat");
+}
+
+#[test]
 fn golden_noise() {
     golden("noise");
 }
@@ -114,7 +120,10 @@ fn every_golden_validates_against_schema() {
 
 #[test]
 fn schema_file_is_up_to_date() {
-    let committed = std::fs::read_to_string(schema::schema_path()).unwrap();
+    let committed = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/devports.v1.schema.json"),
+    )
+    .unwrap();
     assert_eq!(
         committed,
         schema::schema_json(),
@@ -538,4 +547,112 @@ fn redaction_table() {
     for (input, want) in texts {
         assert_eq!(redact::text(input), want, "{input:?}");
     }
+}
+#[test]
+fn engine_only_rows_are_not_counted_restricted() {
+    use devports_core::model::ListenerSource;
+    let s = snapshot("docker-userland-proxy-off");
+    let engine_only = s
+        .listeners
+        .iter()
+        .filter(|l| l.source == ListenerSource::Engine && !l.restricted.is_restricted)
+        .count();
+    assert!(engine_only > 0, "the scenario has engine-only rows");
+    let refused = s
+        .listeners
+        .iter()
+        .filter(|l| {
+            l.source != ListenerSource::Engine
+                && (l.restricted.is_restricted || l.process.is_none())
+        })
+        .count() as u32;
+    let d = SnapshotDoc::from_snapshot(&s, &DocOptions::default());
+    assert_eq!(d.summary.restricted, refused);
+}
+
+#[test]
+fn host_arch_comes_from_the_probe_when_known() {
+    let mut s = snapshot("empty");
+    s.host.arch = Some("aarch64".into());
+    let d = SnapshotDoc::from_snapshot(&s, &DocOptions::default());
+    assert_eq!(d.host.arch.as_deref(), Some("aarch64"));
+    s.host.arch = None;
+    let d = SnapshotDoc::from_snapshot(&s, &DocOptions::default());
+    assert_eq!(d.host.arch.as_deref(), Some(std::env::consts::ARCH));
+}
+#[test]
+fn redacts_p_passwords_but_not_ports_or_paths() {
+    let cases: [(&[&str], &[&str]); 11] = [
+        (
+            &["sshpass", "-p", "hunter2", "ssh"],
+            &["sshpass", "-p", "***", "ssh"],
+        ),
+        (
+            &["docker", "run", "-p", "8080:80"],
+            &["docker", "run", "-p", "8080:80"],
+        ),
+        (
+            &["docker", "run", "-p", "127.0.0.1:5432:5432/tcp"],
+            &["docker", "run", "-p", "127.0.0.1:5432:5432/tcp"],
+        ),
+        (
+            &["ssh", "-p", "2222", "host"],
+            &["ssh", "-p", "2222", "host"],
+        ),
+        (&["mkdir", "-p", "./a/b"], &["mkdir", "-p", "./a/b"]),
+        (
+            &["mysql", "-uroot", "-phunter2", "db"],
+            &["mysql", "-uroot", "-p***", "db"],
+        ),
+        (
+            &["/usr/bin/mariadb-dump", "-ps3cr3t"],
+            &["/usr/bin/mariadb-dump", "-p***"],
+        ),
+        // Not a mysql client: an attached `-pNAME` is left alone.
+        (&["node", "-pconsole.log(1)"], &["node", "-pconsole.log(1)"]),
+        (
+            &["curl", "-u", "bob:pw@proxy.local", "x"],
+            &["curl", "-u", "bob:***@proxy.local", "x"],
+        ),
+        (
+            &["tool", "-u", "db.local:5432"],
+            &["tool", "-u", "db.local:5432"],
+        ),
+        (&["curl", "-u", "bob:pw"], &["curl", "-u", "bob:***"]),
+    ];
+    for (input, want) in cases {
+        assert_eq!(redact::command_line(&v(input)), v(want), "{input:?}");
+    }
+}
+
+#[test]
+fn negated_flag_names_are_not_secret() {
+    for flag in ["--detoken", "--nopassword", "--unsecret", "--antipassword"] {
+        let a = v(&["srv", flag, "value"]);
+        let red = redact::command_line(&a);
+        assert_eq!(red[2], "value", "{flag}");
+    }
+    // A real compound still is.
+    assert_eq!(
+        redact::command_line(&v(&["srv", "--githubtoken", "x"]))[2],
+        "***"
+    );
+}
+
+#[test]
+fn redacts_secret_keys_inside_json_arguments() {
+    let red = redact::command_line(&v(&[
+        "srv",
+        r#"{"user":"bob","password":"pw","nested":{"apiKey":"k"},"list":[{"token":1}]}"#,
+    ]));
+    let doc: serde_json::Value = serde_json::from_str(&red[1]).unwrap();
+    assert_eq!(doc["user"], "bob");
+    assert_eq!(doc["password"], "***");
+    assert_eq!(doc["nested"]["apiKey"], "***");
+    assert_eq!(doc["list"][0]["token"], "***");
+    // Flag values too, and JSON with nothing secret is left byte for byte.
+    let red = redact::command_line(&v(&["srv", r#"--config={"secret": "s"}"#]));
+    assert_eq!(red[1], r#"--config={"secret":"***"}"#);
+    let clean = v(&["srv", r#"{"port": 3000}"#]);
+    assert_eq!(redact::command_line(&clean), clean);
 }

@@ -458,3 +458,62 @@ pub fn guess_url(
         if https { "https" } else { "http" }
     ))
 }
+/// Local port of an ssh forward spec: `-L [bind:]port:host:hostport` or `-D [bind:]port`,
+/// with an optional `[v6]` bind address.
+fn forward_port(spec: &str, dynamic: bool) -> Option<u16> {
+    let (rest, bind_given) = match spec.strip_prefix('[') {
+        Some(r) => (r.split_once("]:")?.1, true),
+        None => (spec, false),
+    };
+    let parts: Vec<&str> = rest.split(':').collect();
+    let first_is_port = parts.first()?.parse::<u16>().is_ok();
+    let local = match (bind_given, dynamic) {
+        (true, _) => parts.first(),
+        (false, true) => parts.last(),
+        (false, false) if first_is_port => parts.first(),
+        (false, false) => parts.get(1),
+    };
+    local?.parse().ok()
+}
+
+/// The `-L` and `-D` forwards on an ssh command line, glued (`-L8080:h:80`) or separate.
+fn ssh_forwards(cmd: &[String]) -> Vec<(String, u16)> {
+    let mut out = Vec::new();
+    let mut it = cmd.iter().skip(1);
+    while let Some(a) = it.next() {
+        let Some((flag, glued)) = ["-L", "-D"]
+            .iter()
+            .find_map(|f| a.strip_prefix(f).map(|g| (*f, g)))
+        else {
+            continue;
+        };
+        let spec = if glued.is_empty() {
+            it.next().cloned()
+        } else {
+            Some(glued.to_string())
+        };
+        if let Some(s) = spec
+            && let Some(p) = forward_port(&s, flag == "-D")
+        {
+            out.push((s, p));
+        }
+    }
+    out
+}
+
+/// Spec 3.8 `ssh-tunnel`: the listener's port must be the local end of one of the forwards.
+/// Drops the match otherwise, and names the matching forward in the evidence.
+pub fn check_forward(
+    fw: Option<Framework>,
+    proc: Option<&Process>,
+    port: u16,
+) -> Option<Framework> {
+    let mut fw = fw?;
+    if fw.id != "ssh-tunnel" {
+        return Some(fw);
+    }
+    let cmd = proc.and_then(|p| p.cmdline.as_deref()).unwrap_or_default();
+    let (spec, _) = ssh_forwards(cmd).into_iter().find(|(_, p)| *p == port)?;
+    fw.evidence.push(format!("forward: {spec}"));
+    Some(fw)
+}

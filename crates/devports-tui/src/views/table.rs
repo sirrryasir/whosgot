@@ -314,6 +314,41 @@ fn row_role(r: &Row) -> Role {
     }
 }
 
+/// Char positions of the first subsequence match of `needle` (lowercase) in `text`.
+fn match_positions(needle: &str, text: &str) -> Option<Vec<usize>> {
+    let mut want = needle.chars().peekable();
+    let mut at = Vec::new();
+    for (i, c) in text.chars().enumerate() {
+        let Some(n) = want.peek() else { break };
+        if c.to_lowercase().eq(std::iter::once(*n)) {
+            at.push(i);
+            want.next();
+        }
+    }
+    (want.peek().is_none() && !at.is_empty()).then_some(at)
+}
+
+/// Marks the characters of a shown cell that a fuzzy filter word matched (spec 4.6).
+fn underline_matches(app: &App, text: &str, x: u16, y: u16, style: Style, buf: &mut Buffer) {
+    let Some(q) = &app.filter.query else { return };
+    let mark = style.patch(app.theme.style(Role::Match));
+    for word in q.fuzzy_words() {
+        let Some(at) = match_positions(word, text) else {
+            continue;
+        };
+        let mut cx = x;
+        for (i, c) in text.chars().enumerate() {
+            let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0) as u16;
+            if at.contains(&i)
+                && let Some(cell) = buf.cell_mut((cx, y))
+            {
+                cell.set_style(mark);
+            }
+            cx += w;
+        }
+    }
+}
+
 pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
     let t = app.theme;
     let cols = cols_for(app, lay.table.width);
@@ -386,9 +421,24 @@ pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
                         lay.table.x + p.x
                     };
                     put(buf, x, y, &text, style, right);
+                    if matches!(p.col, Col::Port | Col::Project | Col::App | Col::Origin) {
+                        underline_matches(app, &text, x, y, style, buf);
+                    }
                 }
                 let _ = grouped_view;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_positions;
+
+    #[test]
+    fn fuzzy_match_positions() {
+        assert_eq!(match_positions("shp", "Shop"), Some(vec![0, 1, 3]));
+        assert_eq!(match_positions("321", "3210"), Some(vec![0, 1, 2]));
+        assert_eq!(match_positions("xyz", "shop"), None);
     }
 }

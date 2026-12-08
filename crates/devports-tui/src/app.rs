@@ -17,7 +17,8 @@ use crate::input;
 use crate::keymap::{self, Action};
 use crate::state::{
     Cursor, EPHEMERAL_FROM, Frozen, GONE_FOR, GroupInfo, Item, NEW_FOR, RESORT_EVERY, Row, RowMap,
-    SortKey, ViewMode, app_label, exposure_rank, group_detail, group_of, plural, state_rank, worst,
+    SortKey, StopKind, Stopping, ViewMode, app_label, exposure_rank, group_detail, group_of,
+    plural, state_rank, worst,
 };
 use crate::theme::{Role, Theme};
 use crate::views::stop_dialog::{self, Phase, StopDialog};
@@ -64,6 +65,10 @@ pub struct TuiOptions {
     pub config_path: String,
     pub version: String,
     pub http_probe: Option<HttpProbe>,
+    /// Why the config file could not be used. Defaults are in use and stops are refused.
+    pub config_error: Option<String>,
+    /// `tui.log` in the state directory: a panic is written here (spec 9.5).
+    pub log_path: Option<std::path::PathBuf>,
 }
 
 impl Default for TuiOptions {
@@ -82,6 +87,8 @@ impl Default for TuiOptions {
             config_path: "~/.config/devports/config.toml".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             http_probe: None,
+            config_error: None,
+            log_path: None,
         }
     }
 }
@@ -103,6 +110,8 @@ pub enum Event {
     /// The first paint is staged: cells not read yet show `...` while this is true.
     Staging(bool),
     Probed(String, Result<ProbeReply, String>),
+    /// What a stop of each listener would do now, for the details pane.
+    StopHints(BTreeMap<ListenerId, devports_core::schema::StopHintDoc>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -165,7 +174,8 @@ pub struct FilterState {
 pub struct Host {
     pub name: String,
     pub elevated: bool,
-    pub wsl: Option<u8>,
+    /// Header label, `WSL2 (Ubuntu)`.
+    pub wsl: Option<String>,
     pub user: Option<String>,
 }
 
@@ -213,6 +223,7 @@ pub struct App {
     /// Diagnostics at warn level in the last snapshot.
     pub(crate) warnings: usize,
     pub(crate) probes: BTreeMap<String, Probe>,
+    pub(crate) stop_hints: BTreeMap<String, devports_core::schema::StopHintDoc>,
     /// Processes whose extra ports are shown under the main row.
     pub(crate) expanded: BTreeSet<u32>,
     plan_seq: u64,
@@ -220,6 +231,8 @@ pub struct App {
     last_resort: Instant,
     last_click: Option<(Instant, usize)>,
     dirty: bool,
+    /// False after the terminal reported losing focus: nothing is drawn until it is back.
+    focused: bool,
 }
 
 impl App {
@@ -260,20 +273,28 @@ impl App {
             error: None,
             warnings: 0,
             probes: BTreeMap::new(),
+            stop_hints: BTreeMap::new(),
             expanded: BTreeSet::new(),
             plan_seq: 0,
             last_ups: Vec::new(),
             last_resort: now,
             last_click: None,
             dirty: true,
+            focused: true,
         }
     }
 
     // ------------------------------------------------------------ queries for views and tests
 
-    /// True once since the last call if anything on screen may have changed.
+    /// True once since the last call if anything on screen may have changed. Always false
+    /// while the terminal is unfocused (spec 4.11); the changes wait for the focus to return.
     pub fn take_dirty(&mut self) -> bool {
-        std::mem::take(&mut self.dirty)
+        self.focused && std::mem::take(&mut self.dirty)
+    }
+
+    /// A message on the status line, for things that failed outside the state machine.
+    pub fn warn(&mut self, msg: impl Into<String>) {
+        self.set_status(msg, Role::Warn);
     }
 
     /// The number of the latest plan request.
@@ -393,7 +414,10 @@ impl App {
         self.host = Host {
             name: doc.host.hostname.clone(),
             elevated: doc.host.elevated,
-            wsl: doc.host.wsl.as_ref().map(|w| w.version),
+            wsl: doc.host.wsl.as_ref().map(|w| match &w.distro {
+                Some(d) => format!("WSL{} ({d})", w.version),
+                None => format!("WSL{}", w.version),
+            }),
             user: doc.host.user.clone(),
         };
         self.warnings = doc.diagnostics.iter().filter(|d| d.level == "warn").count();
@@ -404,6 +428,11 @@ impl App {
         }
         let mut changed = first || !delta.added.is_empty() || !delta.removed.is_empty();
         changed |= !delta.changed.is_empty();
+        // The details pane shows CPU, memory and idle time, which the delta does not track.
+        let in_details = self
+            .details_open
+            .then(|| self.cursor_id().map(str::to_owned))
+            .flatten();
         let mut present = BTreeSet::new();
         for d in doc.listeners {
             let id = d.id.clone();
@@ -415,6 +444,9 @@ impl App {
             match self.rows.get_mut(&id) {
                 Some(r) => {
                     if r.gone_at.take().is_some() {
+                        changed = true;
+                    }
+                    if in_details.as_ref() == Some(&id) && r.doc != d {
                         changed = true;
                     }
                     r.doc = d;
@@ -789,6 +821,10 @@ impl App {
     // ------------------------------------------------------------ events
 
     pub fn handle(&mut self, ev: Event) -> Vec<Command> {
+        // Input means the terminal has focus, whatever the focus reports said.
+        if matches!(ev, Event::Key(_) | Event::Mouse(_)) {
+            self.focused = true;
+        }
         match ev {
             Event::Key(k) => self.on_key(k),
             Event::Mouse(m) => self.on_mouse(m),
@@ -803,6 +839,7 @@ impl App {
                 Vec::new()
             }
             Event::Focus(on) => {
+                self.focused = on;
                 self.dirty |= on;
                 let mut c = vec![Command::Slow(!on)];
                 if on {
@@ -826,6 +863,17 @@ impl App {
                 Vec::new()
             }
             Event::StopFinished(plan, report) => self.on_stop_finished(&plan, &report),
+            Event::StopHints(h) => {
+                let hints: BTreeMap<String, _> = h.into_iter().map(|(k, v)| (k.0, v)).collect();
+                let shown = self.cursor_id().map(str::to_owned);
+                if self.details_open
+                    && shown.is_some_and(|id| hints.get(&id) != self.stop_hints.get(&id))
+                {
+                    self.dirty = true;
+                }
+                self.stop_hints = hints;
+                Vec::new()
+            }
             Event::EngineError(e) => {
                 self.error = Some(sanitize::text(&e));
                 self.dirty = true;
@@ -853,7 +901,7 @@ impl App {
             .iter()
             .filter(|(_, r)| {
                 r.stopping
-                    .is_some_and(|(since, grace)| now.duration_since(since) > grace + STOP_PATIENCE)
+                    .is_some_and(|s| now.duration_since(s.since) > s.grace + STOP_PATIENCE)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -1461,10 +1509,20 @@ impl App {
                 let Some(plan) = d.plan.take() else {
                     return Vec::new();
                 };
-                let grace = plan.options.grace;
+                let force = plan.options.force;
                 for u in plan.units.iter().filter(|u| u.refusal.is_none()) {
+                    let (kind, grace) = match (u.container.is_some(), force) {
+                        (false, false) => (StopKind::Signal, plan.options.grace),
+                        (false, true) => (StopKind::Kill, Duration::ZERO),
+                        (true, false) => (StopKind::Container, self.opts.container_grace),
+                        (true, true) => (StopKind::ContainerKill, Duration::ZERO),
+                    };
                     if let Some(r) = self.rows.get_mut(&u.target.0) {
-                        r.stopping = Some((self.now, grace));
+                        r.stopping = Some(Stopping {
+                            since: self.now,
+                            grace,
+                            kind,
+                        });
                     }
                 }
                 self.modal = Modal::None;
@@ -1536,6 +1594,9 @@ impl App {
                         .map_or(String::new(), |k| format!(" respawned by {}", name(k)))
                 )),
                 UnitOutcome::Failed(e) => bad.push(format!("Port {p}: could not stop: {e}")),
+                UnitOutcome::Unknown => bad.push(format!(
+                    "Port {p}: the processes exited, but the port could not be checked"
+                )),
             }
         }
         if let Some(e) = &report.log_error {
@@ -1614,7 +1675,13 @@ impl App {
                             self.details_open = !self.details_open;
                         }
                     }
-                    Hit::Details | Hit::Footer | Hit::None => {}
+                    Hit::Footer => {
+                        // A footer hint runs its key (spec 4.10).
+                        if let Some(code) = crate::views::filter_bar::hint_key_at(self, m.column) {
+                            return self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+                        }
+                    }
+                    Hit::Details | Hit::None => {}
                 }
             }
             _ => {}

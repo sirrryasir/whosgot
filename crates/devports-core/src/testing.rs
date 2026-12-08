@@ -99,7 +99,8 @@ pub enum Call {
         leader: ProcKey,
         sig: Signal,
     },
-    CloseGracefully(ProcKey),
+    /// The target and the unit's processes passed with it.
+    CloseGracefully(ProcKey, Vec<ProcKey>),
     WaitExit(Vec<ProcKey>),
     ContainerStop {
         id: String,
@@ -192,8 +193,9 @@ impl Actuator for FakeActuator {
         Ok(())
     }
 
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError> {
-        self.calls.push(Call::CloseGracefully(*target));
+    fn close_gracefully(&mut self, target: &ProcKey, unit: &[ProcKey]) -> Result<(), ActionError> {
+        self.calls
+            .push(Call::CloseGracefully(*target, unit.to_vec()));
         self.next_result()?;
         self.verify(target)?;
         self.deliver(target, Signal::Term);
@@ -301,8 +303,8 @@ impl Actuator for SharedActuator {
         self.lock().signal_group(pgid, leader, sig)
     }
 
-    fn close_gracefully(&mut self, target: &ProcKey) -> Result<(), ActionError> {
-        self.lock().close_gracefully(target)
+    fn close_gracefully(&mut self, target: &ProcKey, unit: &[ProcKey]) -> Result<(), ActionError> {
+        self.lock().close_gracefully(target, unit)
     }
 
     fn wait_exit(&mut self, targets: &[ProcKey], timeout: Duration) -> Vec<ProcKey> {

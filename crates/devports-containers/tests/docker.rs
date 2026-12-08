@@ -33,7 +33,7 @@ fn nginx_published_port_maps_to_container() {
             .and_then(|p| p.parse().ok())
             .expect("host port");
         let src = ContainerSource::discover(&ContainerConfig::default(), Duration::from_secs(2));
-        let list = src.list(Duration::from_secs(5)).expect("list");
+        let (list, _) = src.list(Duration::from_secs(5)).expect("list");
         let c = list
             .iter()
             .find(|c| c.ports.iter().any(|p| p.host_port == host_port))
@@ -43,7 +43,7 @@ fn nginx_published_port_maps_to_container() {
         assert!(c.started_at.is_some());
         src.stop(&c.id.0, Duration::from_secs(3), false)
             .expect("stop");
-        let after = src.list(Duration::from_secs(5)).expect("list");
+        let (after, _) = src.list(Duration::from_secs(5)).expect("list");
         assert!(after.iter().all(|c| c.name != name));
     });
     let _ = Command::new("docker").args(["rm", "-f", &name]).output();
@@ -76,6 +76,7 @@ fn list_is_not_blocked_by_stop() {
         let id = src
             .list(Duration::from_secs(5))
             .unwrap()
+            .0
             .into_iter()
             .find(|c| c.name == name)
             .expect("container")

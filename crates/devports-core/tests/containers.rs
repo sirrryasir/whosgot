@@ -110,3 +110,73 @@ fn host_network_container_found_by_cgroup() {
         Some("4f2a9c1e0b7d4f2a9c1e0b7d")
     );
 }
+#[test]
+fn wildcard_publish_beside_a_v6_loopback_listener_is_no_conflict() {
+    let mut r = raw(
+        vec![socket("[::1]:3000", &[10], 1000)],
+        vec![process(10, 1, "node")],
+    );
+    r.containers = Some(vec![container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "shop-web-1",
+        "shop-web:dev",
+        "0.0.0.0",
+        3000,
+    )]);
+    let s = run(&r, &Rules::builtin());
+    assert!(s.diagnostics.iter().all(|d| d.code != "port.conflict"));
+    let os = s.listeners.iter().find(|l| l.process.is_some()).unwrap();
+    assert!(os.container.is_none());
+    // The publish has no OS socket of its own family: an engine row.
+    assert!(
+        s.listeners
+            .iter()
+            .any(|l| l.source == ListenerSource::Engine && l.port == 3000)
+    );
+}
+
+#[test]
+fn ssh_with_unreadable_cmdline_is_neither_attached_nor_a_conflict() {
+    let mut ssh = process(10, 1, "ssh");
+    ssh.cmdline = None;
+    let mut r = raw(vec![socket("127.0.0.1:3000", &[10], 1000)], vec![ssh]);
+    r.containers = Some(vec![container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "web",
+        "web:dev",
+        "127.0.0.1",
+        3000,
+    )]);
+    let s = run(&r, &Rules::builtin());
+    assert!(s.diagnostics.iter().all(|d| d.code != "port.conflict"));
+    assert!(s.listeners[0].container.is_none());
+
+    // With a Lima command line it is an engine forward.
+    let mut lima = process(10, 1, "ssh");
+    lima.cmdline = Some(vec![
+        "ssh".into(),
+        "-F".into(),
+        "/home/dev/.lima/default/ssh.config".into(),
+    ]);
+    r.processes = vec![lima];
+    let s = run(&r, &Rules::builtin());
+    assert!(s.listeners[0].container.is_some());
+}
+
+#[test]
+fn host_network_container_row_is_from_both_sources() {
+    let mut p = process(10, 1, "node");
+    p.cgroup = Some("/system.slice/docker-4f2a9c1e0b7d4f2a9c1e0b7d.scope".into());
+    let mut r = raw(vec![socket("0.0.0.0:8080", &[10], 1000)], vec![p]);
+    let mut c = container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "hostnet",
+        "node:22",
+        "0.0.0.0",
+        1,
+    );
+    c.ports.clear();
+    r.containers = Some(vec![c]);
+    let s = run(&r, &Rules::builtin());
+    assert_eq!(s.listeners[0].source, ListenerSource::Both);
+}

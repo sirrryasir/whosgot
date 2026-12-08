@@ -136,3 +136,22 @@ fn project_rule_regex_and_substring() {
     assert_eq!(name(&rule("api-2.jar")).as_deref(), Some("legacy"));
     assert_eq!(name(&rule("api-\\d")), None, "plain values are not regexes");
 }
+#[test]
+fn project_rule_cwd_takes_a_regex_or_a_prefix() {
+    let mut node = process(10, 1, "node");
+    node.cwd = Some("/srv/scratch/run-42/app".into());
+    let r = raw(vec![socket("127.0.0.1:3000", &[10], 1000)], vec![node]);
+    let named = |m: &str| {
+        let text =
+            format!("[[project]]\nname = \"s\"\nmatch = {{ cwd = {m:?} }}\nroot = \"/w/s\"\n");
+        let s = run_cfg(&r, &Rules::builtin(), &cfg(&text));
+        s.listeners[0].project.is_some()
+    };
+    assert!(named("/run-\\d+/"));
+    assert!(!named("/run-[a-z]+/"));
+    assert!(named("/srv/scratch"));
+    assert!(
+        !named("/srv/scr"),
+        "a plain cwd is a path prefix by component"
+    );
+}

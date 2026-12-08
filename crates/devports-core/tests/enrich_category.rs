@@ -15,20 +15,24 @@ fn ide_rules() -> Rules {
 
 #[test]
 fn category_docker_published_is_container() {
-    // Task 3 sets `container`; here we check the category rule on its result.
-    use devports_core::enrich::category::{ChainRules, classify};
-    let r = raw(vec![socket("0.0.0.0:3000", &[], 0)], vec![]);
-    let mut l = run(&r, &Rules::builtin()).listeners.remove(0);
-    assert_eq!(l.category, Category::System, "root owner, no container yet");
-    l.container = Some(ContainerId("4f2a9c1e0b7d".into()));
-    let chain = ChainRules {
-        matchers: &[],
-        rules: &Rules::default(),
-        fw_category: None,
-        ancestors: vec![],
-        ephemeral_from: 32768,
-    };
-    assert_eq!(classify(&l, None, &chain), (Category::Container, false));
+    let mut r = raw(vec![socket("0.0.0.0:3000", &[], 0)], vec![]);
+    let l = run(&r, &Rules::builtin()).listeners.remove(0);
+    assert_eq!(l.category, Category::System, "root owner, no container");
+    // The same socket published by a container, through the whole pipeline.
+    r.containers = Some(vec![container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "shop-web-1",
+        "shop-web:dev",
+        "0.0.0.0",
+        3000,
+    )]);
+    let l = run(&r, &Rules::builtin()).listeners.remove(0);
+    assert_eq!(
+        l.container,
+        Some(ContainerId("4f2a9c1e0b7d4f2a9c1e0b7d".into()))
+    );
+    assert_eq!(l.category, Category::Container);
+    assert!(!l.hidden_by_default);
 }
 
 #[test]
@@ -48,11 +52,39 @@ fn category_ephemeral_under_ide_is_tool_internal_hidden() {
         (eph.category, eph.hidden_by_default),
         (Category::ToolInternal, true)
     );
-    // Fixed port, no project: still a tool helper.
+    // Fixed port, no project, started by the tool: shown (spec 3.12, typically ephemeral).
     let fixed = s.listeners.iter().find(|l| l.port == 3100).unwrap();
     assert_eq!(
         (fixed.category, fixed.hidden_by_default),
+        (Category::Unknown, false)
+    );
+}
+
+#[test]
+fn tool_own_fixed_port_is_tool_internal() {
+    let r = raw(
+        vec![socket("127.0.0.1:3100", &[20], 1000)],
+        vec![process(20, 1, "code")],
+    );
+    let l = &run(&r, &ide_rules()).listeners[0];
+    assert_eq!(
+        (l.category, l.hidden_by_default),
         (Category::ToolInternal, true)
+    );
+}
+
+#[test]
+fn tool_name_match_is_case_insensitive_on_the_base_name() {
+    let r = raw(
+        vec![socket("127.0.0.1:41877", &[30], 1000)],
+        vec![
+            process(20, 1, "/usr/share/code/Code.exe"),
+            process(30, 20, "x"),
+        ],
+    );
+    assert_eq!(
+        run(&r, &ide_rules()).listeners[0].category,
+        Category::ToolInternal
     );
 }
 
@@ -89,7 +121,7 @@ fn project_on_ephemeral_port_under_ide_is_tool_internal() {
 #[test]
 fn tool_name_match_is_exact() {
     let r = raw(
-        vec![socket("127.0.0.1:3100", &[30], 1000)],
+        vec![socket("127.0.0.1:41877", &[30], 1000)],
         vec![process(20, 1, "codesign"), process(30, 20, "x")],
     );
     assert_eq!(
@@ -150,7 +182,7 @@ fn category_of(name: &str, exe: Option<&str>, rule: &str) -> Category {
     let mut parent = process(20, 1, name);
     parent.exe = exe.map(Into::into);
     let r = raw(
-        vec![socket("127.0.0.1:3100", &[30], 1000)],
+        vec![socket("127.0.0.1:41877", &[30], 1000)],
         vec![parent, process(30, 20, "x")],
     );
     let rules = Rules {
@@ -242,4 +274,66 @@ fn tunnel_rule_sets_category_and_origin_is_wired() {
     let l = &run(&r, &Rules::builtin()).listeners[0];
     assert_eq!((l.category, l.hidden_by_default), (Category::Tunnel, false));
     assert_eq!(l.origin.id.as_deref(), Some("claude-code"));
+}
+fn ssh(port: &str, argv: &[&str]) -> devports_core::model::Listener {
+    let p = sproc(10, 1, "ssh", argv, None);
+    run(
+        &raw(vec![socket(port, &[10], 1000)], vec![p]),
+        &Rules::builtin(),
+    )
+    .listeners
+    .remove(0)
+}
+
+#[test]
+fn ssh_tunnel_needs_the_forward_local_port() {
+    let l = ssh(
+        "127.0.0.1:8080",
+        &["ssh", "-N", "-L", "8080:db:5432", "jump"],
+    );
+    let fw = l.framework.as_ref().map(|f| f.id.as_str());
+    assert_eq!((fw, l.category), (Some("ssh-tunnel"), Category::Tunnel));
+    assert!(
+        l.framework
+            .unwrap()
+            .evidence
+            .contains(&"forward: 8080:db:5432".to_string())
+    );
+    // Glued, with a bind address, and dynamic.
+    for (port, argv) in [
+        ("127.0.0.1:9000", &["ssh", "-L127.0.0.1:9000:h:80", "x"][..]),
+        ("127.0.0.1:1080", &["ssh", "-D", "localhost:1080", "x"][..]),
+        ("[::1]:9002", &["ssh", "-L", "[::1]:9002:h:80", "x"][..]),
+    ] {
+        let l = ssh(port, argv);
+        assert_eq!(
+            l.framework.map(|f| f.id),
+            Some("ssh-tunnel".to_string()),
+            "{argv:?}"
+        );
+    }
+    // A forward for another port: this socket is something else (a control socket port).
+    let l = ssh("127.0.0.1:7000", &["ssh", "-L", "8080:db:5432", "jump"]);
+    assert!(l.framework.is_none());
+    assert_ne!(l.category, Category::Tunnel);
+}
+
+#[test]
+fn engine_proxy_row_takes_its_framework_from_the_image() {
+    let mut proxy = process(900, 1, "docker-proxy");
+    proxy.uid = Some(0);
+    let mut r = raw(vec![socket("0.0.0.0:5432", &[900], 0)], vec![proxy]);
+    r.containers = Some(vec![container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "db",
+        "postgres:16.4",
+        "0.0.0.0",
+        5432,
+    )]);
+    let l = &run(&r, &Rules::builtin()).listeners[0];
+    let fw = l.framework.as_ref().unwrap();
+    assert_eq!(
+        (fw.id.as_str(), fw.version.as_deref()),
+        ("postgres", Some("16.4"))
+    );
 }

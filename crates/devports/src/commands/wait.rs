@@ -40,6 +40,18 @@ pub fn run(ctx: &Ctx, args: &WaitArgs) -> Outcome {
     let doc_opts = ctx.doc_opts(&config);
     let mut engine = ctx.engine(config)?;
     let started = Instant::now();
+    // ctrl-c ends the wait with 130 (spec 5.2); the watcher turns the flag into a cancel.
+    let _ctrl_c = crate::interrupt::install();
+    let cancel = CancelToken::default();
+    let watch = cancel.clone();
+    std::thread::spawn(move || {
+        while !watch.is_cancelled() {
+            if crate::interrupt::hit() {
+                watch.cancel();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    });
     let report = engine.wait(
         &WaitRequest {
             ports: args.ports.clone(),
@@ -48,8 +60,10 @@ pub fn run(ctx: &Ctx, args: &WaitArgs) -> Outcome {
             interval: args.interval,
             pid: args.pid,
         },
-        &CancelToken::default(),
+        &cancel,
     );
+    // Ends the watcher; the wait is over either way.
+    cancel.cancel();
     let mut state = "listening";
     let mut code = 0;
     match &report.outcome {
@@ -89,6 +103,9 @@ pub fn run(ctx: &Ctx, args: &WaitArgs) -> Outcome {
         for (i, a) in addrs.iter().enumerate() {
             let deadline = started + args.timeout;
             loop {
+                if crate::interrupt::hit() {
+                    return Err(CliError::new(INTERRUPTED, "Interrupted."));
+                }
                 if let Ok(r) = http_probe::get(a, path, args.https)
                     && accept.accepts(r.status)
                 {

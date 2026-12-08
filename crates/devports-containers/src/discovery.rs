@@ -8,6 +8,9 @@ pub struct Env {
     pub docker_config: Option<PathBuf>,
     pub home: Option<PathBuf>,
     pub xdg_runtime_dir: Option<PathBuf>,
+    /// Where the system-wide sockets (`/var/run/docker.sock`, `/run/podman/podman.sock`) are
+    /// looked for; `None` is the real root. Tests point it at a temp dir.
+    pub system_root: Option<PathBuf>,
 }
 
 impl Env {
@@ -20,6 +23,7 @@ impl Env {
                 .or_else(|| var("USERPROFILE"))
                 .map(PathBuf::from),
             xdg_runtime_dir: var("XDG_RUNTIME_DIR").map(PathBuf::from),
+            system_root: None,
         }
     }
 }
@@ -65,7 +69,8 @@ pub fn candidates(env: &Env, extra: &[String]) -> Vec<String> {
     out.extend(context_host(env));
     let home = env.home.as_deref();
     let xdg = env.xdg_runtime_dir.as_deref();
-    let mut socks: Vec<PathBuf> = vec![PathBuf::from("/var/run/docker.sock")];
+    let root = env.system_root.as_deref().unwrap_or(Path::new("/"));
+    let mut socks: Vec<PathBuf> = vec![root.join("var/run/docker.sock")];
     socks.extend(xdg.map(|x| x.join("docker.sock")));
     for rel in [
         ".docker/run/docker.sock",
@@ -76,9 +81,9 @@ pub fn candidates(env: &Env, extra: &[String]) -> Vec<String> {
         socks.extend(home.map(|h| h.join(rel)));
     }
     socks.extend(xdg.map(|x| x.join("podman/podman.sock")));
-    socks.push(PathBuf::from("/run/podman/podman.sock"));
+    socks.push(root.join("run/podman/podman.sock"));
     out.extend(socks.iter().filter(|p| p.exists()).map(|p| unix(p)));
-    if cfg!(windows) {
+    if cfg!(windows) && env.system_root.is_none() {
         out.push("npipe:////./pipe/docker_engine".into());
         out.push("npipe:////./pipe/podman-machine-default".into());
     }

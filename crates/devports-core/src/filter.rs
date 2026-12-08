@@ -240,6 +240,18 @@ impl Query {
         self.terms.is_empty()
     }
 
+    /// The plain words that match fuzzily (lowercase), for a UI to mark the matched characters.
+    pub fn fuzzy_words(&self) -> Vec<&str> {
+        self.terms
+            .iter()
+            .filter(|t| !t.neg)
+            .filter_map(|t| match &t.kind {
+                Kind::Fuzzy(n) => Some(n.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The query asks for rows the default view hides, so it should include them (spec 4.6).
     pub fn names_hidden(&self) -> bool {
         self.terms.iter().any(|t| {

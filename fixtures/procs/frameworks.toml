@@ -80,6 +80,7 @@ case = [
   { argv = ["ollama", "serve"], exe = "/usr/local/bin/ollama", expect = "ollama" },
   { argv = ["lms", "server", "start"], exe = "/opt/lm-studio/lms", expect = "lm-studio" },
   { argv = ["llama-server", "-m", "m.gguf"], exe = "/usr/local/bin/llama-server", expect = "llama-server" },
+  { argv = ["wslrelay.exe"], exe = "C:\\Windows\\System32\\wslrelay.exe", expect = "wslrelay" },
   { argv = ["ngrok", "http", "3000"], exe = "/usr/local/bin/ngrok", expect = "ngrok" },
   { argv = ["cloudflared", "tunnel", "run"], exe = "/usr/bin/cloudflared", expect = "cloudflared" },
   { argv = ["tailscale", "serve", "3000"], exe = "/usr/bin/tailscale", expect = "tailscale-serve" },
@@ -154,6 +155,7 @@ case = [
   { argv = ["ollama-helper"], exe = "/usr/bin/ollama-helper", expect = "none", not = ["ollama"] },
   { argv = ["lm studio-helper"], exe = "/usr/bin/lm-studio-helper", expect = "none", not = ["lm-studio"] },
   { argv = ["llama-server-helper"], exe = "/usr/bin/llama-server-helper", expect = "none", not = ["llama-server"] },
+  { argv = ["wslrelay-helper"], exe = "/usr/bin/wslrelay-helper", expect = "none", not = ["wslrelay"] },
   { argv = ["ngrok-helper"], exe = "/usr/bin/ngrok-helper", expect = "none", not = ["ngrok"] },
   { argv = ["cloudflared-helper"], exe = "/usr/bin/cloudflared-helper", expect = "none", not = ["cloudflared"] },
 ]

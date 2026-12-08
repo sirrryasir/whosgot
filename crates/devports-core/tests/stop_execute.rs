@@ -69,7 +69,7 @@ fn signals(calls: &[Call]) -> Vec<&Call> {
         .filter(|c| {
             matches!(
                 c,
-                Call::Signal(..) | Call::SignalGroup { .. } | Call::CloseGracefully(_)
+                Call::Signal(..) | Call::SignalGroup { .. } | Call::CloseGracefully(..)
             )
         })
         .collect()
@@ -565,4 +565,231 @@ fn group_signal_marks_every_member_handled() {
         .filter(|c| matches!(c, Call::Signal(k, _) if k.pid == 204))
         .count();
     assert_eq!(to_204, 0, "{calls:?}");
+}
+#[test]
+fn stop_verify_ignores_a_socket_on_another_address() {
+    // The planned listener was on 127.0.0.1; another process holds [::1]:3000 afterwards.
+    let before = tree(false);
+    let after = raw(
+        vec![socket("[::1]:3000", &[300], 1000)],
+        vec![
+            login_shell(100, 1),
+            sproc(300, 100, "python", &["python", "-m", "http.server"], None),
+        ],
+    );
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let r = run(
+        vec![before.clone(), before.clone(), after],
+        actuator_for(&before),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert_eq!(
+        r.plan.units[0].binds,
+        ["127.0.0.1".parse::<std::net::IpAddr>().unwrap()]
+    );
+    assert_eq!(r.report.units, [UnitOutcome::Stopped]);
+}
+
+#[test]
+fn stop_verify_still_sees_a_wildcard_respawn() {
+    // 0.0.0.0 covers the planned 127.0.0.1: that is the port taken again.
+    let before = tree(false);
+    let after = raw(
+        vec![socket("0.0.0.0:3000", &[300], 1000)],
+        vec![
+            login_shell(100, 1),
+            sproc(300, 100, "next-server", &["next-server"], None),
+        ],
+    );
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let r = run(
+        vec![before.clone(), before.clone(), after],
+        actuator_for(&before),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert!(
+        matches!(r.report.units[..], [UnitOutcome::Respawned { holder: Some(k), .. }] if k.pid == 300),
+        "{:?}",
+        r.report.units
+    );
+}
+
+/// Serves the snapshots in order, then fails every observation.
+struct FailAfter {
+    snaps: Vec<RawSnapshot>,
+}
+
+impl devports_core::probe::Probe for FailAfter {
+    fn observe(
+        &mut self,
+        _want: &devports_core::probe::Want,
+    ) -> Result<RawSnapshot, devports_core::error::ProbeError> {
+        if self.snaps.is_empty() {
+            return Err(devports_core::error::ProbeError::Unreadable("gone".into()));
+        }
+        Ok(self.snaps.remove(0))
+    }
+}
+
+#[test]
+fn stop_unknown_when_every_verification_probe_fails() {
+    let before = tree(false);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let act = actuator_for(&before);
+    let mut cfg = devports_core::config::Config::default();
+    cfg.stop.wait_free = Duration::from_millis(50);
+    let mut engine = Engine::new(
+        Box::new(FailAfter {
+            snaps: vec![before.clone(), before.clone()],
+        }),
+        Box::new(act.clone()),
+        cfg,
+        std::sync::Arc::new(c.clone()),
+    )
+    .with_paths(dir.path().to_path_buf())
+    .with_self_pid(NOT_IN_TREE);
+    let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+    let plan = engine.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    );
+    let report = engine.execute_stop(&plan, &mut |_| {});
+    assert!(
+        !signals(&act.calls()).is_empty(),
+        "the processes were signalled"
+    );
+    assert_eq!(report.units, [UnitOutcome::Unknown]);
+    assert_eq!(report.units[0].as_str(), "unknown");
+}
+
+#[test]
+fn stop_refuses_a_plan_changed_after_planning() {
+    let before = tree(false);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let act = actuator_for(&before);
+    let mut engine = stop_engine(vec![before.clone(), gone()], &c, dir.path(), act.clone());
+    let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+    let mut plan = engine.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    );
+    plan.options.force = true;
+    let report = engine.execute_stop(&plan, &mut |_| {});
+    assert_eq!(report.units, [UnitOutcome::StalePlan]);
+    assert!(signals(&act.calls()).is_empty(), "{:?}", act.calls());
+}
+
+#[test]
+fn stop_refuses_a_plan_from_another_engine() {
+    let before = tree(false);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let act = actuator_for(&before);
+    let mut planner = stop_engine(vec![before.clone()], &c, dir.path(), act.clone());
+    let (snap, _) = planner.refresh(Depth::Fast).unwrap();
+    let plan = planner.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    );
+    let mut other = stop_engine(vec![before.clone(), gone()], &c, dir.path(), act.clone());
+    let report = other.execute_stop(&plan, &mut |_| {});
+    assert_eq!(report.units, [UnitOutcome::StalePlan]);
+    assert!(signals(&act.calls()).is_empty(), "{:?}", act.calls());
+    // The engine that made it still runs it.
+    let report = planner.execute_stop(&plan, &mut |_| {});
+    assert_ne!(report.units, [UnitOutcome::StalePlan]);
+}
+
+#[test]
+fn stop_runs_a_plan_on_an_engine_sharing_the_planners_seal() {
+    let before = tree(false);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let act = actuator_for(&before);
+    let mut planner = stop_engine(vec![before.clone()], &c, dir.path(), act.clone());
+    let (snap, _) = planner.refresh(Depth::Fast).unwrap();
+    let plan = planner.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    );
+    let mut stopper = stop_engine(vec![before.clone(), gone()], &c, dir.path(), act.clone())
+        .with_seal_of(&planner);
+    let report = stopper.execute_stop(&plan, &mut |_| {});
+    assert_ne!(report.units, [UnitOutcome::StalePlan]);
+    assert!(!signals(&act.calls()).is_empty(), "{:?}", act.calls());
+}
+
+#[test]
+fn stop_interrupt_finishes_the_running_unit_skips_the_rest_and_logs() {
+    // 3000: the npm tree; 3001: a lone vite under the same shell.
+    let mut before = tree(false);
+    before.sockets.push(socket("127.0.0.1:3001", &[300], 1000));
+    before
+        .processes
+        .push(sproc(300, 100, "vite", &["vite"], None));
+    let mut after = gone();
+    after.sockets.push(socket("127.0.0.1:3001", &[300], 1000));
+    after
+        .processes
+        .push(sproc(300, 100, "vite", &["vite"], None));
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let act = actuator_for(&before);
+    let mut engine = stop_engine(
+        vec![before.clone(), before.clone(), after],
+        &c,
+        dir.path(),
+        act.clone(),
+    );
+    let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+    let opts = StopOptions {
+        many: true,
+        ..StopOptions::default()
+    };
+    let plan = engine.plan_stop(
+        &snap,
+        &[lid(&snap, 3000), lid(&snap, 3001)],
+        &opts,
+        &cli_caller(false, false),
+    );
+    assert_eq!(plan.units.len(), 2);
+    // ctrl-c arrives while the first unit runs.
+    let hit = std::cell::Cell::new(false);
+    let report = engine.execute_stop_until(
+        &plan,
+        &mut |e| {
+            if matches!(e, devports_core::stop::StopEvent::Signalled { .. }) {
+                hit.set(true);
+            }
+        },
+        &|| hit.get(),
+    );
+    assert_eq!(report.units[0], UnitOutcome::Stopped);
+    assert!(
+        matches!(&report.units[1], UnitOutcome::Failed(ActionError::Refused(m)) if m.contains("interrupted")),
+        "{:?}",
+        report.units[1]
+    );
+    assert!(
+        !act.calls()
+            .iter()
+            .any(|c| matches!(c, Call::Signal(k, _) if k.pid == 300)),
+        "the skipped unit was signalled: {:?}",
+        act.calls()
+    );
+    let log = fs::read_to_string(dir.path().join("actions.log")).unwrap();
+    assert_eq!(log.lines().count(), 1, "{log}");
+    assert!(
+        log.contains("\"port\":3001") && log.contains("\"failed\""),
+        "{log}"
+    );
 }

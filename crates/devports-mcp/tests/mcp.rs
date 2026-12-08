@@ -482,9 +482,18 @@ async fn port_status_shows_the_lease() {
     assert_eq!(call(&s, "find_free_port", r).await["ports"], json!([3211]));
     let st = call(&s, "port_status", json!({ "port": 3211 })).await;
     assert_eq!(st["free"], true);
-    assert_eq!(st["bindable"], false);
+    // The test bind succeeds: a lease is advisory and is reported on its own.
+    assert_eq!(st["bindable"], true);
     assert!(
         st["lease"]["holder"].as_str().unwrap().starts_with("mcp:"),
+        "{st}"
+    );
+    // The server's own process keeps the lease, so a killed server leaves none behind.
+    assert!(
+        st["lease"]["holder"]
+            .as_str()
+            .unwrap()
+            .ends_with("@610:610"),
         "{st}"
     );
     assert!(

@@ -287,3 +287,50 @@ fn invalid_project_regex_skips_rule() {
         .unwrap();
     assert!(d.message.contains("regex"), "{}", d.message);
 }
+#[test]
+fn every_unknown_section_warns_and_misspelt_mcp_or_protect_fail_closed() {
+    use devports_core::config::McpScope;
+    let c = load("[mpc]\nallow_stop = \"user\"\n\n[colours]\nx = 1\n");
+    let unknown: Vec<&str> = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "config.unknown_key")
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(unknown.iter().any(|m| m.contains("[mpc]")), "{unknown:?}");
+    assert!(
+        unknown.iter().any(|m| m.contains("[colours]")),
+        "{unknown:?}"
+    );
+    assert_eq!(c.mcp.allow_stop, McpScope::None);
+    assert!(c.mcp.read_only && !c.protect_invalid);
+
+    let c = load("[protcet]\nprocesses = [\"postgres\"]\n");
+    assert!(c.protect_invalid);
+    // A typo inside a known section that only looks like `protect` is not a protection.
+    let c = load("[[project]]\nname = \"a\"\nmatch = { port = 1 }\nroott = \"/x\"\n");
+    assert!(!c.protect_invalid);
+    assert_eq!(c.mcp.allow_stop, McpScope::Mine);
+}
+
+#[test]
+fn empty_protect_entry_fails_closed() {
+    assert!(load("[protect]\nprocesses = [\"\"]\n").protect_invalid);
+    assert!(load("[protect]\nfilters = [\" \"]\n").protect_invalid);
+}
+
+#[test]
+fn empty_project_pattern_or_name_skips_the_rule() {
+    for text in [
+        "[[project]]\nname = \"a\"\nmatch = { cmdline = \"//\" }\n",
+        "[[project]]\nname = \"a\"\nmatch = { exe = \"\" }\n",
+        "[[project]]\nname = \" \"\nmatch = { port = 3000 }\n",
+    ] {
+        let c = load(text);
+        assert!(c.projects.is_empty(), "{text}");
+        assert!(
+            c.diagnostics.iter().any(|d| d.code == "config.invalid"),
+            "{text}"
+        );
+    }
+}

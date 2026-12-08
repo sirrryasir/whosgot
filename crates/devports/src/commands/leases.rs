@@ -12,7 +12,7 @@ fn expiry(t: std::time::SystemTime) -> String {
 }
 
 pub fn run(ctx: &Ctx, cmd: Option<&LeasesCmd>) -> Outcome {
-    let engine = ctx.engine(ctx.config_lenient())?;
+    let mut engine = ctx.engine(ctx.config_lenient())?;
     match cmd {
         None => {
             let leases = engine.leases().map_err(CliError::unexpected)?;

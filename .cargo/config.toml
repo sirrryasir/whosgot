@@ -1,2 +1,6 @@
 [alias]
 xtask = "run --package xtask --"
+
+# Static CRT on Windows so the binary needs no Visual C++ redistributable (spec 11.1).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
