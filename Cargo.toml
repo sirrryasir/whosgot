@@ -23,7 +23,7 @@ tempfile = "3"
 proptest = "1"
 toml = "1"
 bollard = "0.22"
-tokio = { version = "1", features = ["rt", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "time", "macros", "io-util", "sync"] }
 schemars = "1"
 jsonschema = { version = "0.65", default-features = false }
 insta = { version = "1", features = ["json", "redactions"] }
@@ -33,3 +33,7 @@ clap_complete_nushell = "4"
 clap_mangen = "0.2"
 anyhow = "1"
 assert_cmd = "2"
+rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+crossterm = "0.29"
+unicode-width = "0.2"

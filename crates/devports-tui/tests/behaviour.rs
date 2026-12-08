@@ -1,0 +1,392 @@
+mod common;
+
+use std::time::Duration;
+
+use common::*;
+use crossterm::event::KeyCode;
+use devports_core::model::{ListenerId, Snapshot};
+use devports_core::stop::{StopOptions, UnitOutcome};
+use devports_tui::{Command, Event};
+
+fn h() -> H {
+    H::new("laptop", (100, 30))
+}
+
+/// A copy of the listener with a new port and id, as a row that appeared.
+fn clone_as(snap: &Snapshot, from: u16, port: u16) -> Snapshot {
+    let mut s = snap.clone();
+    let mut l = s
+        .listeners
+        .iter()
+        .find(|l| l.port == from)
+        .cloned()
+        .expect("listener");
+    l.port = port;
+    l.id = ListenerId(format!("tcp:{port}:c:feedbeef"));
+    s.listeners.push(l);
+    s
+}
+
+fn without(snap: &Snapshot, port: u16) -> Snapshot {
+    let mut s = snap.clone();
+    s.listeners.retain(|l| l.port != port);
+    s
+}
+
+#[test]
+fn cursor_follows_listener_when_row_inserted_above() {
+    let mut h = h();
+    h.go_to(3210);
+    let id = h.id_of(3210);
+    assert_eq!(h.app.cursor_id(), Some(id.as_str()));
+    let new = clone_as(&h.snap, 3000, 2999);
+    h.apply(new);
+    assert_eq!(h.app.cursor_id(), Some(id.as_str()));
+    assert!(h.app.visible_ids()[0].starts_with("tcp:2999:"));
+}
+
+#[test]
+fn gone_row_cannot_be_stopped() {
+    let mut h = h();
+    h.go_to(3210);
+    let id = h.id_of(3210);
+    let new = without(&h.snap, 3210);
+    h.apply(new);
+    // The row stays, marked gone, with the cursor on it.
+    assert_eq!(h.app.cursor_id(), Some(id.as_str()));
+    assert!(h.app.visible_ids().contains(&id));
+    assert!(h.text().contains("3210"));
+    assert!(h.key('x').is_empty());
+    assert!(!h.app.dialog_open());
+    assert!(h.key('o').is_empty());
+    h.key(' ');
+    assert!(h.app.marked().is_empty());
+    // After 2 s it leaves and the cursor moves to the next row.
+    h.tick(Duration::from_millis(2100));
+    assert!(!h.app.visible_ids().contains(&id));
+    assert!(
+        h.app
+            .cursor_id()
+            .is_some_and(|c| c.starts_with("tcp:3211:"))
+    );
+}
+
+#[test]
+fn marks_survive_resort() {
+    let mut h = h();
+    h.go_to(3210);
+    h.key(' ');
+    h.go_to(3100);
+    h.key(' ');
+    let marked = h.app.marked();
+    assert_eq!(marked.len(), 2);
+    let before = h.app.visible_ids();
+    h.keys("sp");
+    assert_ne!(
+        before,
+        h.app.visible_ids(),
+        "port sort reversed changes the order"
+    );
+    assert_eq!(h.app.marked(), marked);
+    h.keys("su");
+    assert_eq!(h.app.marked(), marked);
+    // x acts on all marked rows.
+    let Some(Command::PlanStop(_, ids, _)) = h.key('x').into_iter().next() else {
+        panic!("no plan request");
+    };
+    assert_eq!(ids.len(), 2);
+}
+
+#[test]
+fn stop_dialog_freezes_target() {
+    let mut h = h();
+    h.go_to(3210);
+    let id = h.id_of(3210);
+    h.open_stop('x');
+    assert_eq!(h.app.dialog_targets(), Some(vec![ListenerId(id.clone())]));
+    // A row appears above, the cursor keys do nothing to the dialog.
+    let new = clone_as(&h.snap, 3000, 2999);
+    h.apply(new);
+    h.key('j');
+    assert_eq!(h.app.dialog_targets(), Some(vec![ListenerId(id.clone())]));
+    let cmds = h.key('y');
+    let Some(Command::ExecuteStop(plan)) = cmds.into_iter().next() else {
+        panic!("y did not confirm");
+    };
+    assert_eq!(plan.units.len(), 1);
+    assert_eq!(plan.units[0].target.0, id);
+    assert!(!h.app.dialog_open());
+    // The row shows `stopping` while the stop runs.
+    assert!(h.text().contains("stopping"));
+}
+
+#[test]
+fn changed_target_forces_new_confirmation() {
+    let mut h = h();
+    h.go_to(3210);
+    let id = ListenerId(h.id_of(3210));
+    h.open_stop('x');
+    assert!(!h.app.dialog_changed());
+    // The listener on 3210 is now a different process: the old id is gone.
+    let mut new = without(&h.snap, 3210);
+    let mut l = h.listener(3210);
+    l.id = ListenerId("tcp:3210:99999:1".into());
+    l.process = l
+        .process
+        .map(|k| devports_core::model::ProcKey { pid: 99999, ..k });
+    new.listeners.push(l);
+    let cmds = h.apply(new);
+    assert!(matches!(cmds.first(), Some(Command::PlanStop(_, ids, _)) if ids == &vec![id.clone()]));
+    assert!(h.app.dialog_changed());
+    // `y` does nothing until the new plan is shown.
+    assert!(h.key('y').is_empty());
+    // The old listener is gone, so the new plan refuses and says so.
+    h.plan(std::slice::from_ref(&id), &StopOptions::default());
+    assert!(h.app.dialog_changed());
+    assert!(h.text().contains("no longer present"), "{}", h.text());
+    assert!(h.key('y').is_empty());
+}
+
+#[test]
+fn expired_plan_is_planned_again() {
+    let mut h = h();
+    h.go_to(3210);
+    h.open_stop('x');
+    // The next snapshot is later than the plan's 60 s lifetime.
+    let mut later = h.snap.as_ref().clone();
+    later.taken_at += Duration::from_secs(61);
+    let cmds = h.apply(later);
+    assert!(matches!(cmds.first(), Some(Command::PlanStop(..))));
+    assert!(h.key('y').is_empty());
+    // The new plan arrives; the dialog says the target changed and `y` confirms it again.
+    let Some(Command::PlanStop(_, ids, o)) = cmds.into_iter().next() else {
+        panic!("no re-plan");
+    };
+    h.plan(&ids, &o);
+    assert!(h.text().contains("The target changed"), "{}", h.text());
+    assert!(matches!(h.key('y').first(), Some(Command::ExecuteStop(_))));
+}
+
+#[test]
+fn stale_plan_outcome_reopens_the_dialog() {
+    let mut h = h();
+    h.go_to(3210);
+    h.open_stop('x');
+    let Some(Command::ExecuteStop(plan)) = h.key('y').into_iter().next() else {
+        panic!("no execute");
+    };
+    let report = devports_core::stop::StopReport {
+        units: vec![UnitOutcome::StalePlan],
+        log_error: None,
+    };
+    let cmds = h.app.handle(Event::StopFinished(plan, report));
+    assert!(matches!(cmds.first(), Some(Command::PlanStop(..))));
+    assert!(h.app.dialog_open() && h.app.dialog_changed());
+    assert!(h.key('y').is_empty());
+}
+
+#[test]
+fn three_keys_to_stop() {
+    let mut h = h();
+    let first = h.key('j');
+    assert!(first.is_empty());
+    let cmds = h.open_stop('x');
+    assert!(cmds.is_empty());
+    let cmds = h.key('y');
+    assert!(matches!(cmds.as_slice(), [Command::ExecuteStop(_)]));
+}
+
+#[test]
+fn unchanged_snapshot_triggers_no_redraw() {
+    let mut h = h();
+    assert!(h.app.take_dirty());
+    assert!(!h.app.take_dirty());
+    let same = h.snap.as_ref().clone();
+    h.apply(same);
+    assert!(!h.app.take_dirty(), "same snapshot, nothing to draw");
+    h.tick(Duration::from_secs(1));
+    assert!(!h.app.take_dirty());
+    // A changed connection count does redraw.
+    let mut busier = h.snap.as_ref().clone();
+    busier.listeners[2].activity.connections = Some(9);
+    let id = busier.listeners[2].id.clone();
+    let delta = devports_core::model::SnapshotDelta {
+        changed: vec![id],
+        ..Default::default()
+    };
+    h.app.apply_snapshot(std::sync::Arc::new(busier), delta);
+    assert!(h.app.take_dirty());
+}
+
+#[test]
+fn refusal_dialog_has_no_confirm_key() {
+    let mut h = h();
+    h.key('a');
+    h.go_to(41055);
+    h.open_stop('x');
+    assert!(h.app.dialog_open());
+    assert!(h.key('y').is_empty(), "a refused plan cannot be confirmed");
+    assert!(h.app.dialog_open());
+    let t = h.text();
+    assert!(t.contains("Cannot stop port 41055"), "{t}");
+    assert!(!t.contains("y stop"), "{t}");
+    h.key('n');
+    assert!(!h.app.dialog_open());
+}
+
+#[test]
+fn force_key_plans_again_and_still_needs_y() {
+    let mut h = h();
+    h.go_to(3210);
+    h.open_stop('x');
+    let cmds = h.key('f');
+    let Some(Command::PlanStop(_, ids, o)) = cmds.into_iter().next() else {
+        panic!("no re-plan");
+    };
+    assert!(o.force);
+    assert!(h.key('y').is_empty(), "waiting for the new plan");
+    h.plan(&ids, &o);
+    assert!(h.text().contains("SIGKILL now"));
+    assert!(matches!(h.key('y').first(), Some(Command::ExecuteStop(p)) if p.options.force));
+}
+
+#[test]
+fn big_x_opens_with_force_preselected_and_enter_cancels() {
+    let mut h = h();
+    h.go_to(3210);
+    let cmds = h.key('X');
+    assert!(matches!(&cmds[..], [Command::PlanStop(_, _, o)] if o.force));
+    h.code(KeyCode::Enter);
+    assert!(!h.app.dialog_open());
+}
+
+#[test]
+fn filter_narrows_and_escape_clears() {
+    let mut h = h();
+    let all = h.app.visible_ids().len();
+    h.key('/');
+    h.keys("origin:claude");
+    h.code(KeyCode::Enter);
+    let narrowed = h.app.visible_ids();
+    assert_eq!(narrowed.len(), 2, "{narrowed:?}");
+    assert!(h.text().contains("2 of 11 listeners"));
+    h.code(KeyCode::Esc);
+    assert_eq!(h.app.visible_ids().len(), all);
+    // A filter that names hidden rows includes them.
+    h.key('/');
+    h.keys("is:hidden");
+    assert_eq!(h.app.visible_ids().len(), 2);
+}
+
+#[test]
+fn quick_filter_and_bad_query() {
+    let mut h = h();
+    h.keys("fs");
+    assert_eq!(h.app.filter_text(), "is:stale");
+    h.keys("f0");
+    assert_eq!(h.app.filter_text(), "");
+    h.key('/');
+    h.keys("is:bogus");
+    assert!(h.text().contains("filter error"), "{}", h.text());
+}
+
+#[test]
+fn live_sorts_hold_still_between_user_actions() {
+    let mut h = h();
+    h.keys("sc");
+    let before = h.app.visible_ids();
+    let mut busier = h.snap.as_ref().clone();
+    for l in &mut busier.listeners {
+        l.activity.connections = Some(100 - u32::from(l.port % 100));
+    }
+    h.apply(busier);
+    assert_eq!(h.app.visible_ids(), before, "no re-sort on a tick");
+    h.tick(Duration::from_secs(11));
+    assert_ne!(h.app.visible_ids(), before, "re-sorts after 10 s");
+}
+
+#[test]
+fn mouse_click_selects_header_sorts_and_double_click_opens_details() {
+    let mut h = h();
+    // Row area starts at y = 3; the third row is 3100.
+    h.app.handle(click(10, 5));
+    assert!(
+        h.app
+            .cursor_id()
+            .is_some_and(|c| c.starts_with("tcp:3100:"))
+    );
+    // Column head UP is clickable; PORT is at x = 3.
+    let before = h.app.visible_ids();
+    h.app.handle(click(4, 2));
+    assert_ne!(
+        before,
+        h.app.visible_ids(),
+        "clicking PORT reverses the sort"
+    );
+    h.tick(Duration::from_secs(1));
+    h.app.handle(click(10, 5));
+    h.app.handle(click(10, 5));
+    assert!(h.text().contains("Container"), "{}", h.text());
+}
+
+#[test]
+fn grouped_views_fold_and_stop_a_group() {
+    let mut h = H::with("laptop", (100, 30), opts(), true);
+    h.key('2');
+    assert!(h.text().contains("shop-web"));
+    // Cursor on the first group header: x plans every listener of the group.
+    h.keys("gjj");
+    let cmds = h.key('x');
+    let Some(Command::PlanStop(_, ids, _)) = cmds.into_iter().next() else {
+        panic!("no plan");
+    };
+    assert_eq!(ids.len(), 5, "the shop group has five listeners: {ids:?}");
+    h.key('n');
+    // Folding keeps the group header.
+    h.key('h');
+    let t = h.text();
+    assert!(t.contains("1 listener") || t.contains("listeners"), "{t}");
+    h.key('3');
+    assert!(h.text().contains("claude-code"));
+}
+
+#[test]
+fn view_keys_and_help_and_menus_close_with_escape() {
+    let mut h = h();
+    for k in ['?', 's', 'f', 'y'] {
+        h.key(k);
+        h.code(KeyCode::Esc);
+        assert!(!h.app.dialog_open());
+        assert!(h.key('j').is_empty(), "back on the table after {k}");
+    }
+    // `q` closes a popup instead of quitting.
+    h.key('?');
+    assert!(h.key('q').is_empty());
+    assert!(matches!(h.key('q').as_slice(), [Command::Quit]));
+}
+
+#[test]
+fn copy_menu_emits_text_and_open_emits_url() {
+    let mut h = h();
+    h.go_to(3210);
+    let cmds = h.keys("yp");
+    assert_eq!(cmds, vec![Command::Copy("3210".into())]);
+    h.keys("yk");
+    let cmds = h.keys("yk");
+    assert_eq!(cmds, vec![Command::Copy("devports free 3210".into())]);
+    let cmds = h.key('o');
+    assert!(matches!(cmds.as_slice(), [Command::Open(u)] if u.starts_with("http")));
+}
+
+#[test]
+fn pause_mouse_and_refresh_become_commands() {
+    let mut h = h();
+    assert_eq!(h.key('P'), vec![Command::Pause(true)]);
+    assert_eq!(h.key('m'), vec![Command::Mouse(false)]);
+    assert_eq!(h.key('R'), vec![Command::Refresh]);
+    assert_eq!(h.app.handle(Event::Focus(false)), vec![Command::Slow(true)]);
+    assert_eq!(
+        h.app.handle(Event::Focus(true)),
+        vec![Command::Slow(false), Command::Refresh]
+    );
+}

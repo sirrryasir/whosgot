@@ -1,0 +1,34 @@
+---
+source: crates/devports-tui/tests/render.rs
+expression: "text(&app, 100, 30)"
+---
+ devports   scanning...                                                                    every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+             Could not read the socket table: permission denied. Run `devports doctor`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ a show all   ? help   q quit

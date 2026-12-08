@@ -1,0 +1,26 @@
+---
+source: crates/devports-tui/tests/render.rs
+expression: dump
+---
+ 0  91..99   dim
+ 1   0..100  dim
+ 2   3..8    dim
+ 2  13..17   dim
+ 2  22..29   dim
+ 2  36..39   dim
+ 2  52..58   dim
+ 2  67..69   dim
+ 2  76..81   dim
+ 2  85..89   dim
+ 2  91..95   dim
+ 8   2..7    bold
+ 8  13..18   bold
+ 8  22..35   bold
+ 8  36..46   bold
+ 8  52..63   bold
+ 8  67..73   bold
+ 8  76..82   bold
+ 8  89..90   bold
+ 8  91..94   bold
+ 9   0..100  reverse
+28   0..100  dim

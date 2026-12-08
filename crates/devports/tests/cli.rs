@@ -1027,16 +1027,92 @@ fn version_and_man_and_completions() {
 }
 
 #[test]
-fn no_args_without_a_terminal_and_mcp_stub() {
+fn no_args_without_a_terminal_behaves_like_ls() {
     let o = run(&[]);
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(
         o.stdout.contains("3210"),
         "no arguments and no terminal behave like ls"
     );
+}
+
+#[test]
+fn mcp_exits_cleanly_when_the_client_closes_stdin() {
     let m = run(&["mcp"]);
-    assert_ne!(m.code, 0);
-    assert!(m.stderr.contains("not built yet"), "{}", m.stderr);
+    assert_eq!(m.code, 0, "{}", m.stderr);
+    assert_eq!(m.stdout, "", "stdout carries protocol messages only");
+}
+
+#[test]
+fn mcp_speaks_json_rpc_on_stdout() {
+    let env = Env::new();
+    let mut c = env.command();
+    c.arg("--scenario").arg(&env.scenario).arg("mcp").write_stdin(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n\
+         {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\
+         {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"port_status\",\"arguments\":{\"port\":3210}}}\n",
+    );
+    let o = env.out(c);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let lines: Vec<Value> = o
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("not JSON ({e}): {l}")))
+        .collect();
+    assert_eq!(lines.len(), 2, "{}", o.stdout);
+    assert_eq!(lines[0]["result"]["serverInfo"]["name"], "devports");
+    assert_eq!(lines[1]["result"]["structuredContent"]["port"], 3210);
+    assert_eq!(lines[1]["result"]["structuredContent"]["free"], false);
+}
+
+#[test]
+fn mcp_with_an_unreadable_config_serves_read_only() {
+    let env = Env::new();
+    let cfg = env.tmp.path().join("broken.toml");
+    std::fs::write(&cfg, "[mcp]\nread_only = tru\n").unwrap();
+    let mut c = env.command();
+    c.arg("--scenario").arg(&env.scenario).arg("--config").arg(&cfg).arg("mcp").write_stdin(
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\n\
+         {\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n\
+         {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"find_free_port\",\"arguments\":{}}}\n\
+         {\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"doctor\",\"arguments\":{}}}\n",
+    );
+    let o = env.out(c);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(o.stderr.contains("serving read-only"), "{}", o.stderr);
+    let mut lines: Vec<Value> = o
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3, "{}", o.stdout);
+    // Tool calls run concurrently, so replies can arrive in any order.
+    lines.sort_by_key(|l| l["id"].as_u64());
+    assert!(lines[1]["result"]["structuredContent"]["lease"].is_null());
+    assert_eq!(
+        lines[2]["result"]["structuredContent"]["policy"]["read_only"],
+        true
+    );
+}
+
+#[test]
+fn mcp_config_prints_a_snippet_per_client() {
+    for (client, needle) in [
+        ("claude-code", "claude mcp add devports"),
+        ("codex", "[mcp_servers.devports]"),
+        ("cursor", "mcpServers"),
+        ("gemini", "gemini mcp add"),
+        ("vscode", ".vscode/mcp.json"),
+        ("generic", "Transport: stdio"),
+    ] {
+        let o = run(&["mcp", "config", client]);
+        assert_eq!(o.code, 0, "{client}: {}", o.stderr);
+        assert!(o.stdout.contains(needle), "{client}: {}", o.stdout);
+    }
+    assert_eq!(run(&["mcp", "config", "nope"]).code, 2);
+    let t = run(&["mcp", "tools"]);
+    assert_eq!(t.code, 0, "{}", t.stderr);
+    assert_eq!(t.json().as_array().map(Vec::len), Some(6));
 }
 
 #[test]

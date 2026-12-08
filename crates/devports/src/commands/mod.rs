@@ -33,6 +33,7 @@ pub mod open;
 pub mod schema;
 pub mod stale;
 pub mod stop;
+pub mod tui;
 pub mod version;
 pub mod wait;
 pub mod who;

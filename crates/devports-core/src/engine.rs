@@ -420,6 +420,18 @@ impl Engine {
         }
     }
 
+    /// The live advisory lease on a port, read from the state directory.
+    pub fn lease_of(&self, port: u16) -> Option<Lease> {
+        ports::lease_at(self.state_dir.as_deref()?, port, self.clock.now())
+    }
+
+    /// Release leases this caller took (spec 7.3: when the server exits).
+    pub fn release_leases(&self, ports: &[u16], holder: &str) {
+        if let Some(dir) = &self.state_dir {
+            let _ = ports::release_at(dir, ports, holder);
+        }
+    }
+
     /// Poll until every port listens (or, with `free`, none does), the timeout passes, the
     /// watched process exits or `cancel` fires.
     pub fn wait(&mut self, req: &WaitRequest, cancel: &CancelToken) -> WaitReport {

@@ -1,0 +1,1624 @@
+//! The state machine: events in, commands out. No terminal and no engine in here (spec 9.4).
+
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use devports_core::filter::{self, Query};
+use devports_core::model::{ListenerId, Snapshot, SnapshotDelta};
+use devports_core::schema::{DocOptions, SnapshotDoc, sanitize};
+use devports_core::stop::{StopOptions, StopPlan, StopReport, UnitOutcome};
+use ratatui::layout::Rect;
+
+use crate::input;
+use crate::keymap::{self, Action};
+use crate::state::{
+    Cursor, EPHEMERAL_FROM, Frozen, GONE_FOR, GroupInfo, Item, NEW_FOR, RESORT_EVERY, Row, RowMap,
+    SortKey, ViewMode, app_label, exposure_rank, group_detail, group_of, plural, state_rank, worst,
+};
+use crate::theme::{Role, Theme};
+use crate::views::stop_dialog::{self, Phase, StopDialog};
+use crate::views::table::{Hit, hit};
+
+/// What the HTTP probe found (spec 3.8). Text comes from the other end: sanitize before showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProbeReply {
+    pub status: u16,
+    pub server: Option<String>,
+    pub title: Option<String>,
+}
+
+type ProbeFn = dyn Fn(u16) -> Result<ProbeReply, String> + Send + Sync;
+
+/// The binary's HTTP probe, handed in so this crate does not carry a TLS stack.
+#[derive(Clone)]
+pub struct HttpProbe(pub Arc<ProbeFn>);
+
+impl HttpProbe {
+    pub fn new(f: impl Fn(u16) -> Result<ProbeReply, String> + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
+
+impl fmt::Debug for HttpProbe {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HttpProbe")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TuiOptions {
+    pub ascii: bool,
+    pub color: bool,
+    pub mouse: bool,
+    pub redact: bool,
+    pub show_hidden: bool,
+    pub view: ViewMode,
+    pub refresh: Duration,
+    pub grace: Duration,
+    pub container_grace: Duration,
+    pub home: Option<String>,
+    pub config_path: String,
+    pub version: String,
+    pub http_probe: Option<HttpProbe>,
+}
+
+impl Default for TuiOptions {
+    fn default() -> Self {
+        Self {
+            ascii: false,
+            color: true,
+            mouse: true,
+            redact: true,
+            show_hidden: false,
+            view: ViewMode::Flat,
+            refresh: Duration::from_secs(2),
+            grace: Duration::from_secs(5),
+            container_grace: Duration::from_secs(10),
+            home: std::env::var("HOME").ok(),
+            config_path: "~/.config/devports/config.toml".into(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            http_probe: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Resize(u16, u16),
+    Tick(Instant),
+    Focus(bool),
+    Snapshot(Arc<Snapshot>, SnapshotDelta),
+    /// The answer to the `PlanStop` request with this number.
+    Planned(u64, StopPlan, Arc<Snapshot>),
+    StopFinished(StopPlan, StopReport),
+    EngineError(String),
+    /// A termination signal (SIGTERM, SIGINT, SIGHUP, or a console close).
+    Signal(i32),
+    /// The first paint is staged: cells not read yet show `...` while this is true.
+    Staging(bool),
+    Probed(String, Result<ProbeReply, String>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    Refresh,
+    /// Numbered so a late answer to an older request is ignored.
+    PlanStop(u64, Vec<ListenerId>, StopOptions),
+    ExecuteStop(StopPlan),
+    /// HTTP probe of this listener id on this port.
+    Probe(String, u16),
+    /// Leave the terminal and run devports again with elevated rights (spec 4.12).
+    Elevate,
+    /// ctrl-z: restore the terminal, stop, and enter again on resume.
+    Suspend,
+    Open(String),
+    Copy(String),
+    Pause(bool),
+    /// Terminal lost or regained focus: refresh slowly while it is away.
+    Slow(bool),
+    Mouse(bool),
+    Quit,
+}
+
+#[derive(Debug, Clone)]
+pub enum Modal {
+    None,
+    Help,
+    Sort,
+    Quick,
+    Copy,
+    Elevate,
+    Stop(Box<StopDialog>),
+}
+
+#[derive(Debug, Clone)]
+pub enum Probe {
+    Running,
+    Done(ProbeReply),
+    Failed(String),
+}
+
+/// A stop that has had no answer this long after its grace period is not shown as running.
+const STOP_PATIENCE: Duration = Duration::from_secs(15);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Table,
+    Details,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FilterState {
+    pub text: String,
+    pub query: Option<Query>,
+    pub error: Option<String>,
+    pub editing: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Host {
+    pub name: String,
+    pub elevated: bool,
+    pub wsl: Option<u8>,
+    pub user: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Counts {
+    /// Rows shown with the filter applied.
+    pub shown: usize,
+    /// Rows shown if there were no filter.
+    pub base: usize,
+    pub hidden: usize,
+    pub stale: usize,
+    pub exposed: usize,
+    pub restricted: usize,
+}
+
+pub struct App {
+    pub opts: TuiOptions,
+    pub theme: Theme,
+    pub(crate) snap: Option<Arc<Snapshot>>,
+    pub(crate) rows: RowMap,
+    pub(crate) items: Vec<Item>,
+    pub(crate) cursor: Cursor,
+    pub(crate) cursor_idx: usize,
+    pub(crate) scroll: usize,
+    pub(crate) marks: BTreeSet<String>,
+    pub(crate) view: ViewMode,
+    pub(crate) sort: (SortKey, bool),
+    pub(crate) show_all: bool,
+    pub(crate) folded: BTreeSet<String>,
+    pub(crate) filter: FilterState,
+    pub(crate) modal: Modal,
+    pub(crate) focus: Focus,
+    pub(crate) details_open: bool,
+    pub(crate) details_scroll: usize,
+    pub(crate) status: Option<(String, Role, Instant)>,
+    pub(crate) size: (u16, u16),
+    pub(crate) now: Instant,
+    pub(crate) paused: bool,
+    pub(crate) mouse: bool,
+    pub(crate) host: Host,
+    pub(crate) counts: Counts,
+    pub(crate) loaded: bool,
+    pub(crate) staging: bool,
+    pub(crate) error: Option<String>,
+    /// Diagnostics at warn level in the last snapshot.
+    pub(crate) warnings: usize,
+    pub(crate) probes: BTreeMap<String, Probe>,
+    /// Processes whose extra ports are shown under the main row.
+    pub(crate) expanded: BTreeSet<u32>,
+    plan_seq: u64,
+    last_ups: Vec<String>,
+    last_resort: Instant,
+    last_click: Option<(Instant, usize)>,
+    dirty: bool,
+}
+
+impl App {
+    pub fn new(opts: TuiOptions) -> Self {
+        let theme = Theme {
+            color: opts.color,
+            ascii: opts.ascii,
+        };
+        let now = Instant::now();
+        Self {
+            theme,
+            view: opts.view,
+            show_all: opts.show_hidden,
+            mouse: opts.mouse,
+            opts,
+            snap: None,
+            rows: BTreeMap::new(),
+            items: Vec::new(),
+            cursor: Cursor::None,
+            cursor_idx: 0,
+            scroll: 0,
+            marks: BTreeSet::new(),
+            sort: (SortKey::Port, false),
+            folded: BTreeSet::new(),
+            filter: FilterState::default(),
+            modal: Modal::None,
+            focus: Focus::Table,
+            details_open: false,
+            details_scroll: 0,
+            status: None,
+            size: (100, 30),
+            now,
+            paused: false,
+            host: Host::default(),
+            counts: Counts::default(),
+            loaded: false,
+            staging: false,
+            error: None,
+            warnings: 0,
+            probes: BTreeMap::new(),
+            expanded: BTreeSet::new(),
+            plan_seq: 0,
+            last_ups: Vec::new(),
+            last_resort: now,
+            last_click: None,
+            dirty: true,
+        }
+    }
+
+    // ------------------------------------------------------------ queries for views and tests
+
+    /// True once since the last call if anything on screen may have changed.
+    pub fn take_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.dirty)
+    }
+
+    /// The number of the latest plan request.
+    pub fn plan_seq(&self) -> u64 {
+        self.plan_seq
+    }
+
+    pub fn cursor_id(&self) -> Option<&str> {
+        match &self.cursor {
+            Cursor::Row(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn marked(&self) -> Vec<String> {
+        self.marks.iter().cloned().collect()
+    }
+
+    /// Listener ids in screen order.
+    pub fn visible_ids(&self) -> Vec<String> {
+        self.items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Row(id) => Some(id.clone()),
+                Item::Group(_) => None,
+            })
+            .collect()
+    }
+
+    pub fn dialog_targets(&self) -> Option<Vec<ListenerId>> {
+        match &self.modal {
+            Modal::Stop(d) => Some(d.targets.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn dialog_open(&self) -> bool {
+        matches!(self.modal, Modal::Stop(_))
+    }
+
+    pub fn dialog_changed(&self) -> bool {
+        matches!(&self.modal, Modal::Stop(d) if d.changed)
+    }
+
+    pub fn status_text(&self) -> Option<&str> {
+        self.status.as_ref().map(|s| s.0.as_str())
+    }
+
+    pub fn filter_text(&self) -> &str {
+        &self.filter.text
+    }
+
+    pub fn size(&self) -> (u16, u16) {
+        self.size
+    }
+
+    pub fn set_now(&mut self, now: Instant) {
+        self.now = now;
+    }
+
+    /// Something on screen changes with time (a new or gone row, a stop countdown, a message).
+    pub fn animating(&self) -> bool {
+        self.status.is_some()
+            || self
+                .rows
+                .values()
+                .any(|r| r.new_until.is_some() || r.gone_at.is_some() || r.stopping.is_some())
+    }
+
+    pub(crate) fn area(&self) -> Rect {
+        Rect::new(0, 0, self.size.0, self.size.1)
+    }
+
+    fn set_status(&mut self, msg: impl Into<String>, role: Role) {
+        self.status = Some((msg.into(), role, self.now));
+        self.dirty = true;
+    }
+
+    pub(crate) fn cursor_row(&self) -> Option<&Row> {
+        match &self.cursor {
+            Cursor::Row(id) => self.rows.get(id),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn cursor_group(&self) -> Option<&GroupInfo> {
+        self.items.iter().find_map(|i| match (i, &self.cursor) {
+            (Item::Group(g), Cursor::Group(k)) if &g.key == k => Some(g),
+            _ => None,
+        })
+    }
+
+    /// The group the cursor is in or on.
+    fn group_key_at_cursor(&self) -> Option<String> {
+        match &self.cursor {
+            Cursor::Group(k) => Some(k.clone()),
+            Cursor::Row(_) => self.items
+                [..=self.cursor_idx.min(self.items.len().saturating_sub(1))]
+                .iter()
+                .rev()
+                .find_map(|i| match i {
+                    Item::Group(g) => Some(g.key.clone()),
+                    Item::Row(_) => None,
+                }),
+            Cursor::None => None,
+        }
+    }
+
+    // ------------------------------------------------------------ snapshots
+
+    pub fn apply_snapshot(&mut self, snap: Arc<Snapshot>, delta: SnapshotDelta) -> Vec<Command> {
+        let opts = DocOptions {
+            redact: self.opts.redact,
+            ..DocOptions::default()
+        };
+        let doc = SnapshotDoc::from_snapshot(&snap, &opts);
+        self.host = Host {
+            name: doc.host.hostname.clone(),
+            elevated: doc.host.elevated,
+            wsl: doc.host.wsl.as_ref().map(|w| w.version),
+            user: doc.host.user.clone(),
+        };
+        self.warnings = doc.diagnostics.iter().filter(|d| d.level == "warn").count();
+        let first = !self.loaded;
+        let resort_due = self.now.duration_since(self.last_resort) >= RESORT_EVERY;
+        if resort_due {
+            self.last_resort = self.now;
+        }
+        let mut changed = first || !delta.added.is_empty() || !delta.removed.is_empty();
+        changed |= !delta.changed.is_empty();
+        let mut present = BTreeSet::new();
+        for d in doc.listeners {
+            let id = d.id.clone();
+            present.insert(id.clone());
+            let frozen = Frozen {
+                conn: d.activity.connections,
+                state: state_rank(&d.staleness.verdict),
+            };
+            match self.rows.get_mut(&id) {
+                Some(r) => {
+                    if r.gone_at.take().is_some() {
+                        changed = true;
+                    }
+                    r.doc = d;
+                    if resort_due {
+                        r.frozen = frozen;
+                    }
+                }
+                None => {
+                    self.rows.insert(
+                        id,
+                        Row {
+                            doc: d,
+                            shown: true,
+                            new_until: (!first).then_some(self.now + NEW_FOR),
+                            gone_at: None,
+                            stopping: None,
+                            frozen,
+                            others: 0,
+                            merged: 0,
+                        },
+                    );
+                    changed = true;
+                }
+            }
+        }
+        for (id, r) in &mut self.rows {
+            if !present.contains(id) && r.gone_at.is_none() {
+                r.gone_at = Some(self.now);
+                r.stopping = None;
+                changed = true;
+            }
+        }
+        self.snap = Some(snap);
+        self.loaded = true;
+        self.error = None;
+        let cmds = self.check_dialog();
+        self.recompute();
+        self.rebuild();
+        let ups: Vec<String> = self
+            .rows
+            .values()
+            .map(|r| crate::state::up_label(&r.doc))
+            .collect();
+        if ups != self.last_ups {
+            changed = true;
+            self.last_ups = ups;
+        }
+        self.dirty |= changed;
+        cmds
+    }
+
+    /// If a stop dialog is open and its target changed, plan again and ask again (spec 4.11).
+    fn check_dialog(&mut self) -> Vec<Command> {
+        let (Modal::Stop(d), Some(snap)) = (&mut self.modal, &self.snap) else {
+            return Vec::new();
+        };
+        if d.phase != Phase::Ready {
+            return Vec::new();
+        }
+        let Some(plan) = &d.plan else {
+            return Vec::new();
+        };
+        let moved = plan.units.iter().any(|u| {
+            snap.listeners
+                .iter()
+                .find(|l| l.id == u.target)
+                .is_none_or(|l| u.holder.is_some() && l.process != u.holder)
+        });
+        let expired = plan.expires_at <= snap.taken_at;
+        if !(moved || expired) {
+            return Vec::new();
+        }
+        d.changed = true;
+        d.phase = Phase::Planning;
+        d.plan = None;
+        self.plan_seq += 1;
+        d.seq = self.plan_seq;
+        self.dirty = true;
+        vec![Command::PlanStop(d.seq, d.targets.clone(), d.opts.clone())]
+    }
+
+    /// Visibility, held-port counts and header numbers from the current rows.
+    fn recompute(&mut self) {
+        let Some(snap) = self.snap.clone() else {
+            return;
+        };
+        let include_hidden = self.show_all
+            || self
+                .filter
+                .query
+                .as_ref()
+                .is_some_and(filter::Query::names_hidden);
+        let by_id: BTreeMap<&str, &devports_core::model::Listener> = snap
+            .listeners
+            .iter()
+            .map(|l| (l.id.0.as_str(), l))
+            .collect();
+        let mut per_pid: BTreeMap<u32, usize> = BTreeMap::new();
+        for r in self.rows.values().filter(|r| !r.is_gone()) {
+            if let Some(p) = &r.doc.process {
+                *per_pid.entry(p.pid).or_default() += 1;
+            }
+        }
+        let query = self.filter.query.clone();
+        for (id, r) in &mut self.rows {
+            if r.is_gone() {
+                continue;
+            }
+            let hidden_ok = include_hidden || !r.doc.hidden_by_default;
+            r.shown = hidden_ok
+                && match (&query, by_id.get(id.as_str())) {
+                    (Some(q), Some(l)) => q.matches(l, &snap),
+                    _ => true,
+                };
+            r.others = r
+                .doc
+                .process
+                .as_ref()
+                .map_or(0, |p| per_pid.get(&p.pid).copied().unwrap_or(1) - 1);
+        }
+        let live = || self.rows.values().filter(|r| !r.is_gone());
+        let shown: Vec<&Row> = live().filter(|r| r.shown).collect();
+        self.counts = Counts {
+            shown: shown.len(),
+            base: live()
+                .filter(|r| include_hidden || !r.doc.hidden_by_default)
+                .count(),
+            hidden: live()
+                .filter(|r| r.doc.hidden_by_default && !include_hidden)
+                .count(),
+            stale: shown
+                .iter()
+                .filter(|r| r.doc.staleness.verdict == "stale")
+                .count(),
+            exposed: shown.iter().filter(|r| r.exposed()).count(),
+            restricted: shown.iter().filter(|r| r.restricted()).count(),
+        };
+    }
+
+    fn cmp_rows(&self, a: &Row, b: &Row) -> Ordering {
+        let low = |s: String| s.to_lowercase();
+        let by = match self.sort.0 {
+            SortKey::Port => Ordering::Equal,
+            SortKey::Uptime => a.doc.uptime_secs.cmp(&b.doc.uptime_secs),
+            SortKey::Project => {
+                let k = |r: &Row| {
+                    r.doc
+                        .project
+                        .as_ref()
+                        .map(|p| low(p.display_name.clone()))
+                        .map_or((true, String::new()), |n| (false, n))
+                };
+                k(a).cmp(&k(b))
+            }
+            SortKey::App => low(app_label(&a.doc)).cmp(&low(app_label(&b.doc))),
+            SortKey::Origin => {
+                let k = |r: &Row| {
+                    r.doc
+                        .origin
+                        .id
+                        .clone()
+                        .unwrap_or_else(|| r.doc.origin.kind.clone())
+                };
+                k(a).cmp(&k(b))
+            }
+            SortKey::Conn => a.frozen.conn.cmp(&b.frozen.conn),
+            SortKey::State => a.frozen.state.cmp(&b.frozen.state),
+            SortKey::Exposure => {
+                exposure_rank(&a.doc.exposure.level).cmp(&exposure_rank(&b.doc.exposure.level))
+            }
+        };
+        by.then(a.doc.port.cmp(&b.doc.port))
+            .then(a.doc.protocol.cmp(&b.doc.protocol))
+            .then(a.doc.id.cmp(&b.doc.id))
+    }
+
+    /// Filter, sort and group the rows into screen items, then put the cursor back on its id.
+    pub(crate) fn rebuild(&mut self) {
+        let mut ids: Vec<String> = self
+            .rows
+            .iter()
+            .filter(|(_, r)| r.shown)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort_by(|a, b| {
+            let o = self.cmp_rows(&self.rows[a], &self.rows[b]);
+            if self.sort.1 { o.reverse() } else { o }
+        });
+        let mut items = Vec::new();
+        if self.view == ViewMode::Flat {
+            let ids = self.merge_ports(ids);
+            items.extend(ids.into_iter().map(Item::Row));
+        } else {
+            let mut groups: BTreeMap<(u8, String, String), (String, Vec<&String>)> =
+                BTreeMap::new();
+            for id in &ids {
+                let (key, name, last) = match group_of(&self.rows[id].doc, self.view) {
+                    Some((k, n)) => (k, n, 0u8),
+                    None => ("none".to_string(), "(no project)".to_string(), 1u8),
+                };
+                groups
+                    .entry((last, name.to_lowercase(), key))
+                    .or_insert_with(|| (name, Vec::new()))
+                    .1
+                    .push(id);
+            }
+            let hidden_none = self
+                .rows
+                .values()
+                .filter(|r| {
+                    !r.is_gone()
+                        && !r.shown
+                        && r.doc.hidden_by_default
+                        && group_of(&r.doc, self.view).is_none()
+                })
+                .count();
+            if self.view == ViewMode::Project && hidden_none > 0 {
+                groups
+                    .entry((1, "(no project)".into(), "none".into()))
+                    .or_insert_with(|| ("(no project)".into(), Vec::new()));
+            }
+            for ((last, _, key), (name, members)) in groups {
+                let rows: Vec<&Row> = members.iter().map(|id| &self.rows[*id]).collect();
+                let folded = self.folded.contains(&key);
+                let detail = if last == 1 {
+                    format!("{} shown, {} hidden", rows.len(), hidden_none)
+                } else {
+                    group_detail(&rows, self.view, self.opts.home.as_deref())
+                };
+                items.push(Item::Group(GroupInfo {
+                    key,
+                    name,
+                    detail,
+                    count: rows.len(),
+                    folded,
+                    worst: if folded { worst(&rows) } else { None },
+                    hidden: hidden_none,
+                    ids: members.iter().map(|s| (*s).clone()).collect(),
+                }));
+                if !folded {
+                    items.extend(members.iter().map(|s| Item::Row((*s).clone())));
+                }
+            }
+        }
+        self.items = items;
+        self.fix_cursor();
+    }
+
+    /// One row per process in the flat view: the extra ports of a process fold into its lowest
+    /// non-ephemeral port as `+N`, and `l` shows them (spec 3.12). Containers never fold: one
+    /// rootless engine process holds the ports of many containers.
+    fn merge_ports(&mut self, ids: Vec<String>) -> Vec<String> {
+        let mut groups: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+        for id in &ids {
+            let r = &self.rows[id];
+            if let (Some(p), None, false) = (&r.doc.process, &r.doc.container, r.is_gone()) {
+                groups.entry(p.pid).or_default().push(id.clone());
+            }
+        }
+        groups.retain(|_, m| m.len() > 1);
+        for r in self.rows.values_mut() {
+            r.merged = 0;
+        }
+        let mut main_of: BTreeMap<u32, String> = BTreeMap::new();
+        for (pid, members) in &groups {
+            let lead = members
+                .iter()
+                .min_by_key(|id| {
+                    let port = self.rows[*id].doc.port;
+                    (port >= EPHEMERAL_FROM, port)
+                })
+                .cloned();
+            if let Some(lead) = lead {
+                if let Some(r) = self.rows.get_mut(&lead) {
+                    r.merged = members.len() - 1;
+                }
+                main_of.insert(*pid, lead);
+            }
+        }
+        let pid_of: BTreeMap<&String, u32> = groups
+            .iter()
+            .flat_map(|(pid, m)| m.iter().map(move |id| (id, *pid)))
+            .collect();
+        let mut out = Vec::with_capacity(ids.len());
+        for id in &ids {
+            let Some(pid) = pid_of.get(id) else {
+                out.push(id.clone());
+                continue;
+            };
+            if main_of.get(pid) != Some(id) {
+                continue;
+            }
+            out.push(id.clone());
+            if self.expanded.contains(pid) {
+                out.extend(groups[pid].iter().filter(|m| *m != id).cloned());
+            }
+        }
+        out
+    }
+
+    /// `h` and `l` in the flat view: fold or show the extra ports of the cursor's process.
+    fn fold_ports(&mut self, fold: bool) {
+        let Some(pid) = self
+            .cursor_row()
+            .and_then(|r| r.doc.process.as_ref().map(|p| p.pid))
+        else {
+            return;
+        };
+        let lead = self
+            .rows
+            .iter()
+            .find(|(_, r)| r.merged > 0 && r.doc.process.as_ref().is_some_and(|p| p.pid == pid))
+            .map(|(id, _)| id.clone());
+        let Some(lead) = lead else {
+            return;
+        };
+        if fold {
+            self.expanded.remove(&pid);
+            self.cursor = Cursor::Row(lead);
+        } else {
+            self.expanded.insert(pid);
+        }
+        self.rebuild();
+    }
+
+    fn fix_cursor(&mut self) {
+        let pos = match &self.cursor {
+            Cursor::Row(id) => self
+                .items
+                .iter()
+                .position(|i| matches!(i, Item::Row(r) if r == id)),
+            Cursor::Group(k) => self
+                .items
+                .iter()
+                .position(|i| matches!(i, Item::Group(g) if &g.key == k)),
+            Cursor::None => None,
+        };
+        let idx = pos.unwrap_or_else(|| self.cursor_idx.min(self.items.len().saturating_sub(1)));
+        self.set_cursor_idx(idx);
+    }
+
+    fn set_cursor_idx(&mut self, idx: usize) {
+        match self.items.get(idx) {
+            Some(Item::Row(id)) => self.cursor = Cursor::Row(id.clone()),
+            Some(Item::Group(g)) => self.cursor = Cursor::Group(g.key.clone()),
+            None => {
+                self.cursor = Cursor::None;
+                self.scroll = 0;
+                self.cursor_idx = 0;
+                return;
+            }
+        }
+        self.cursor_idx = idx;
+        let height = crate::views::table::rows_height(self).max(1);
+        if idx < self.scroll {
+            self.scroll = idx;
+        } else if idx >= self.scroll + height {
+            self.scroll = idx + 1 - height;
+        }
+        self.scroll = self.scroll.min(self.items.len().saturating_sub(1));
+    }
+
+    fn move_cursor(&mut self, delta: isize) {
+        if self.items.is_empty() {
+            return;
+        }
+        let idx = (self.cursor_idx as isize + delta).clamp(0, self.items.len() as isize - 1);
+        self.set_cursor_idx(idx as usize);
+        self.details_scroll = 0;
+    }
+
+    // ------------------------------------------------------------ events
+
+    pub fn handle(&mut self, ev: Event) -> Vec<Command> {
+        match ev {
+            Event::Key(k) => self.on_key(k),
+            Event::Mouse(m) => self.on_mouse(m),
+            Event::Resize(w, h) => {
+                self.size = (w, h);
+                self.dirty = true;
+                self.set_cursor_idx(self.cursor_idx);
+                Vec::new()
+            }
+            Event::Tick(now) => {
+                self.on_tick(now);
+                Vec::new()
+            }
+            Event::Focus(on) => {
+                self.dirty |= on;
+                let mut c = vec![Command::Slow(!on)];
+                if on {
+                    c.push(Command::Refresh);
+                }
+                c
+            }
+            Event::Snapshot(s, d) => self.apply_snapshot(s, d),
+            Event::Planned(seq, plan, snap) => {
+                self.on_planned(seq, plan, &snap);
+                Vec::new()
+            }
+            Event::Signal(_) => vec![Command::Quit],
+            Event::Staging(on) => {
+                self.staging = on;
+                self.dirty = true;
+                Vec::new()
+            }
+            Event::Probed(id, res) => {
+                self.on_probed(&id, res);
+                Vec::new()
+            }
+            Event::StopFinished(plan, report) => self.on_stop_finished(&plan, &report),
+            Event::EngineError(e) => {
+                self.error = Some(sanitize::text(&e));
+                self.dirty = true;
+                Vec::new()
+            }
+        }
+    }
+
+    fn on_tick(&mut self, now: Instant) {
+        self.now = now;
+        let mut removed = false;
+        self.rows.retain(|_, r| {
+            let keep = r.gone_at.is_none_or(|g| now.duration_since(g) < GONE_FOR);
+            removed |= !keep;
+            keep
+        });
+        for r in self.rows.values_mut() {
+            if r.new_until.is_some_and(|t| now >= t) {
+                r.new_until = None;
+                self.dirty = true;
+            }
+        }
+        let stuck: Vec<String> = self
+            .rows
+            .iter()
+            .filter(|(_, r)| {
+                r.stopping
+                    .is_some_and(|(since, grace)| now.duration_since(since) > grace + STOP_PATIENCE)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stuck {
+            if let Some(r) = self.rows.get_mut(&id) {
+                r.stopping = None;
+                let port = r.doc.port;
+                self.set_status(
+                    format!("Port {port}: no answer to the stop yet. It may still be running. R refreshes."),
+                    Role::Warn,
+                );
+            }
+        }
+        if self.rows.values().any(|r| r.stopping.is_some()) {
+            self.dirty = true;
+        }
+        if self
+            .status
+            .as_ref()
+            .is_some_and(|s| now.duration_since(s.2) >= Duration::from_secs(6))
+        {
+            self.status = None;
+            self.dirty = true;
+        }
+        if removed {
+            let live: BTreeSet<&String> = self.rows.keys().collect();
+            self.marks.retain(|m| live.contains(m));
+            self.dirty = true;
+        }
+        if now.duration_since(self.last_resort) >= RESORT_EVERY
+            && matches!(self.sort.0, SortKey::Conn | SortKey::State)
+        {
+            self.resort();
+            removed = true;
+        }
+        if removed {
+            self.recompute();
+            self.rebuild();
+        }
+    }
+
+    /// Refresh the frozen sort values (a user action, or the 10 s timer).
+    fn resort(&mut self) {
+        self.last_resort = self.now;
+        for r in self.rows.values_mut() {
+            r.frozen = Frozen {
+                conn: r.doc.activity.connections,
+                state: state_rank(&r.doc.staleness.verdict),
+            };
+        }
+        self.dirty = true;
+    }
+
+    fn on_key(&mut self, k: KeyEvent) -> Vec<Command> {
+        if k.kind == crossterm::event::KeyEventKind::Release {
+            return Vec::new();
+        }
+        self.dirty = true;
+        if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
+            return vec![Command::Quit];
+        }
+        if k.code == KeyCode::Char('z') && k.modifiers.contains(KeyModifiers::CONTROL) {
+            return vec![Command::Suspend];
+        }
+        if self.filter.editing {
+            return self.on_filter_key(k);
+        }
+        match self.modal {
+            Modal::None => {}
+            Modal::Stop(_) => return self.on_stop_key(k),
+            _ => return self.on_menu_key(k),
+        }
+        let Some(a) = keymap::action(k) else {
+            return Vec::new();
+        };
+        self.on_action(a)
+    }
+
+    fn on_action(&mut self, a: Action) -> Vec<Command> {
+        let half = (crate::views::table::rows_height(self) / 2).max(1) as isize;
+        let in_details = self.focus == Focus::Details && self.details_open;
+        match a {
+            Action::Down if in_details => self.details_scroll += 1,
+            Action::Up if in_details => self.details_scroll = self.details_scroll.saturating_sub(1),
+            Action::Down => self.move_cursor(1),
+            Action::Up => self.move_cursor(-1),
+            Action::First if in_details => self.details_scroll = 0,
+            Action::First => self.set_cursor_idx(0),
+            Action::Last => self.set_cursor_idx(self.items.len().saturating_sub(1)),
+            Action::HalfDown if in_details => self.details_scroll += half as usize,
+            Action::HalfUp if in_details => {
+                self.details_scroll = self.details_scroll.saturating_sub(half as usize);
+            }
+            Action::HalfDown => self.move_cursor(half),
+            Action::HalfUp => self.move_cursor(-half),
+            Action::Fold => self.fold(true),
+            Action::Unfold => self.fold(false),
+            Action::FoldAll | Action::UnfoldAll => {
+                let fold = a == Action::FoldAll;
+                let keys: Vec<String> = self
+                    .items
+                    .iter()
+                    .filter_map(|i| match i {
+                        Item::Group(g) => Some(g.key.clone()),
+                        Item::Row(_) => None,
+                    })
+                    .collect();
+                for k in keys {
+                    if fold {
+                        self.folded.insert(k);
+                    } else {
+                        self.folded.remove(&k);
+                    }
+                }
+                self.rebuild();
+            }
+            Action::SwitchFocus => {
+                if self.details_open {
+                    self.focus = match self.focus {
+                        Focus::Table => Focus::Details,
+                        Focus::Details => Focus::Table,
+                    };
+                }
+            }
+            Action::Enter => {
+                self.details_open = !self.details_open;
+                self.focus = Focus::Table;
+                self.details_scroll = 0;
+                self.set_cursor_idx(self.cursor_idx);
+            }
+            Action::Mark => {
+                if let Cursor::Row(id) = self.cursor.clone() {
+                    if self.rows.get(&id).is_some_and(|r| !r.is_gone()) && !self.marks.remove(&id) {
+                        self.marks.insert(id);
+                    }
+                    self.move_cursor(1);
+                }
+            }
+            Action::MarkAll => {
+                let live: Vec<String> = self
+                    .visible_ids()
+                    .into_iter()
+                    .filter(|id| self.rows.get(id).is_some_and(|r| !r.is_gone()))
+                    .collect();
+                if live.iter().all(|id| self.marks.contains(id)) {
+                    self.marks.clear();
+                } else {
+                    self.marks.extend(live);
+                }
+            }
+            Action::Stop => return self.start_stop(false),
+            Action::StopForce => return self.start_stop(true),
+            Action::Open => return self.open(),
+            Action::Copy => {
+                if self.cursor_row().is_some() {
+                    self.modal = Modal::Copy;
+                }
+            }
+            Action::Probe => return self.probe(),
+            Action::View(n) => self.set_view(match n {
+                1 => ViewMode::Flat,
+                2 => ViewMode::Project,
+                _ => ViewMode::Origin,
+            }),
+            Action::NextView => self.set_view(match self.view {
+                ViewMode::Flat => ViewMode::Project,
+                ViewMode::Project => ViewMode::Origin,
+                ViewMode::Origin => ViewMode::Flat,
+            }),
+            Action::SortMenu => self.modal = Modal::Sort,
+            Action::Filter => self.filter.editing = true,
+            Action::QuickFilter => self.modal = Modal::Quick,
+            Action::ShowAll => {
+                self.show_all = !self.show_all;
+                self.recompute();
+                self.rebuild();
+            }
+            Action::Refresh => return vec![Command::Refresh],
+            Action::Pause => {
+                self.paused = !self.paused;
+                return vec![Command::Pause(self.paused)];
+            }
+            Action::Elevate => self.ask_elevate(),
+            Action::Mouse => {
+                self.mouse = !self.mouse;
+                return vec![Command::Mouse(self.mouse)];
+            }
+            Action::Help => self.modal = Modal::Help,
+            Action::Escape => {
+                if self.focus == Focus::Details {
+                    self.focus = Focus::Table;
+                } else if !self.filter.text.is_empty() {
+                    self.set_filter("");
+                } else if !self.marks.is_empty() {
+                    self.marks.clear();
+                } else if self.details_open {
+                    self.details_open = false;
+                }
+            }
+            Action::Quit => return vec![Command::Quit],
+        }
+        Vec::new()
+    }
+
+    fn ask_elevate(&mut self) {
+        if self.host.elevated {
+            self.set_status("devports is already elevated.", Role::Muted);
+        } else {
+            self.modal = Modal::Elevate;
+        }
+    }
+
+    /// `p`: one HTTP request to the row's port, run on the engine side (spec 4.10).
+    fn probe(&mut self) -> Vec<Command> {
+        if self.opts.http_probe.is_none() {
+            self.set_status("The HTTP probe is not available here.", Role::Muted);
+            return Vec::new();
+        }
+        let target = self
+            .cursor_row()
+            .filter(|r| !r.is_gone())
+            .map(|r| (r.doc.id.clone(), r.doc.port, r.doc.protocol.clone()));
+        let Some((id, port, proto)) = target else {
+            self.set_status("Nothing to probe here.", Role::Muted);
+            return Vec::new();
+        };
+        if proto == "udp" {
+            self.set_status("The HTTP probe works on TCP listeners only.", Role::Muted);
+            return Vec::new();
+        }
+        self.probes.insert(id.clone(), Probe::Running);
+        self.set_status(format!("Probing port {port}..."), Role::Muted);
+        vec![Command::Probe(id, port)]
+    }
+
+    fn on_probed(&mut self, id: &str, res: Result<ProbeReply, String>) {
+        let port = self.rows.get(id).map_or(0, |r| r.doc.port);
+        let (state, msg, role) = match res {
+            Ok(r) => {
+                let r = ProbeReply {
+                    status: r.status,
+                    server: r.server.map(|s| sanitize::text(&s)),
+                    title: r.title.map(|s| sanitize::text(&s)),
+                };
+                let mut m = format!("Port {port}: HTTP {}", r.status);
+                if let Some(s) = &r.server {
+                    m.push_str(&format!("   {s}"));
+                }
+                if let Some(t) = &r.title {
+                    m.push_str(&format!("   \"{t}\""));
+                }
+                let role = if r.status < 500 { Role::Ok } else { Role::Warn };
+                (Probe::Done(r), m, role)
+            }
+            Err(e) => {
+                let e = sanitize::text(&e);
+                (
+                    Probe::Failed(e.clone()),
+                    format!("Port {port}: no HTTP answer ({e})"),
+                    Role::Warn,
+                )
+            }
+        };
+        self.probes.insert(id.to_string(), state);
+        self.set_status(msg, role);
+    }
+
+    fn set_view(&mut self, v: ViewMode) {
+        self.view = v;
+        self.rebuild();
+    }
+
+    fn fold(&mut self, fold: bool) {
+        if self.view == ViewMode::Flat {
+            self.fold_ports(fold);
+            return;
+        }
+        let Some(key) = self.group_key_at_cursor() else {
+            return;
+        };
+        if fold {
+            self.folded.insert(key.clone());
+            self.cursor = Cursor::Group(key);
+        } else {
+            self.folded.remove(&key);
+        }
+        self.rebuild();
+    }
+
+    fn open(&mut self) -> Vec<Command> {
+        match self.cursor_row().and_then(|r| r.doc.url.clone()) {
+            Some(u) if self.cursor_row().is_some_and(|r| !r.is_gone()) => vec![Command::Open(u)],
+            _ => {
+                self.set_status("This row has no URL to open.", Role::Muted);
+                Vec::new()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ filter
+
+    pub(crate) fn set_filter(&mut self, text: &str) {
+        self.filter.text = text.to_string();
+        match filter::parse(text) {
+            Ok(q) => {
+                self.filter.query = (!q.is_empty()).then_some(q);
+                self.filter.error = None;
+            }
+            Err(e) => self.filter.error = Some(e.to_string()),
+        }
+        self.recompute();
+        self.rebuild();
+    }
+
+    fn known_values(&self, key: &str) -> Vec<String> {
+        let mut v: BTreeSet<String> = BTreeSet::new();
+        for r in self.rows.values() {
+            let d = &r.doc;
+            match key {
+                "project" => v.extend(d.project.as_ref().map(|p| p.name.clone())),
+                "app" => v.extend(d.framework.as_ref().map(|f| f.id.clone())),
+                "origin" => {
+                    v.insert(d.origin.id.clone().unwrap_or_else(|| d.origin.kind.clone()));
+                }
+                "user" => v.extend(d.owner.as_ref().and_then(|o| o.user.clone())),
+                "container" => v.extend(d.container.as_ref().map(|c| c.name.clone())),
+                "cat" => {
+                    v.insert(d.category.clone());
+                }
+                "bind" => {
+                    v.insert(d.exposure.level.clone());
+                }
+                _ => {}
+            }
+        }
+        v.into_iter().collect()
+    }
+
+    fn on_filter_key(&mut self, k: KeyEvent) -> Vec<Command> {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let mut text = self.filter.text.clone();
+        match k.code {
+            KeyCode::Enter => {
+                self.filter.editing = false;
+                return Vec::new();
+            }
+            KeyCode::Esc => {
+                self.filter.editing = false;
+                self.set_filter("");
+                return Vec::new();
+            }
+            KeyCode::Char('u') if ctrl => text.clear(),
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Tab => {
+                let known = |k: &str| self.known_values(k);
+                text = input::complete(&text, &known);
+            }
+            KeyCode::Char(c) if !ctrl => text.push(c),
+            _ => return Vec::new(),
+        }
+        self.set_filter(&text);
+        Vec::new()
+    }
+
+    // ------------------------------------------------------------ menus
+
+    fn on_menu_key(&mut self, k: KeyEvent) -> Vec<Command> {
+        let KeyCode::Char(c) = k.code else {
+            if k.code == KeyCode::Esc || k.code == KeyCode::Enter {
+                self.modal = Modal::None;
+            }
+            return Vec::new();
+        };
+        let modal = std::mem::replace(&mut self.modal, Modal::None);
+        match modal {
+            Modal::Help => {
+                if !matches!(c, '?' | 'q') {
+                    self.modal = Modal::Help;
+                }
+            }
+            Modal::Sort => {
+                let key = match c {
+                    'p' => Some(SortKey::Port),
+                    'u' => Some(SortKey::Uptime),
+                    'n' => Some(SortKey::Project),
+                    'a' => Some(SortKey::App),
+                    'o' => Some(SortKey::Origin),
+                    'c' => Some(SortKey::Conn),
+                    't' => Some(SortKey::State),
+                    'e' => Some(SortKey::Exposure),
+                    _ => None,
+                };
+                match key {
+                    Some(key) => self.sort_by(key),
+                    None if c == 'q' => {}
+                    None => self.modal = Modal::Sort,
+                }
+            }
+            Modal::Quick => {
+                let q = match c {
+                    's' => Some("is:stale"),
+                    'e' => Some("is:exposed"),
+                    'o' => Some("is:orphaned"),
+                    'c' => Some("is:container"),
+                    'm' => Some("is:mine"),
+                    '0' => Some(""),
+                    _ => None,
+                };
+                match q {
+                    Some(q) => self.set_filter(q),
+                    None if c == 'q' => {}
+                    None => self.modal = Modal::Quick,
+                }
+            }
+            Modal::Copy => return self.copy(c),
+            Modal::Elevate => match c {
+                'y' => return vec![Command::Elevate],
+                'n' | 'q' => {}
+                _ => self.modal = Modal::Elevate,
+            },
+            Modal::None | Modal::Stop(_) => {}
+        }
+        Vec::new()
+    }
+
+    pub(crate) fn sort_by(&mut self, key: SortKey) {
+        if self.sort.0 == key {
+            self.sort.1 = !self.sort.1;
+        } else {
+            self.sort = (key, false);
+        }
+        self.resort();
+        self.rebuild();
+    }
+
+    fn copy(&mut self, c: char) -> Vec<Command> {
+        let Some(r) = self.cursor_row() else {
+            return Vec::new();
+        };
+        let d = &r.doc;
+        let (what, text) = match c {
+            'u' => ("URL", d.url.clone()),
+            'p' => ("port", Some(d.port.to_string())),
+            'i' => ("PID", d.process.as_ref().map(|p| p.pid.to_string())),
+            'c' => (
+                "command line",
+                d.process
+                    .as_ref()
+                    .and_then(|p| p.cmdline.as_ref().map(|c| c.join(" "))),
+            ),
+            'd' => ("project path", d.project.as_ref().map(|p| p.root.clone())),
+            'k' => ("command", Some(format!("devports free {}", d.port))),
+            _ => return Vec::new(),
+        };
+        match text {
+            Some(t) => {
+                self.set_status(format!("Copied {what}."), Role::Ok);
+                vec![Command::Copy(t)]
+            }
+            None => {
+                self.set_status(
+                    format!("Nothing to copy: no {what} for this row."),
+                    Role::Muted,
+                );
+                Vec::new()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ stop
+
+    fn stop_targets(&self) -> Vec<ListenerId> {
+        let live = |id: &String| self.rows.get(id).is_some_and(|r| !r.is_gone());
+        let marked: Vec<ListenerId> = self
+            .visible_ids()
+            .into_iter()
+            .filter(|id| self.marks.contains(id) && live(id))
+            .map(ListenerId)
+            .collect();
+        if !marked.is_empty() {
+            return marked;
+        }
+        match &self.cursor {
+            Cursor::Row(id) if live(id) => vec![ListenerId(id.clone())],
+            Cursor::Group(_) => self.cursor_group().map_or_else(Vec::new, |g| {
+                g.ids
+                    .iter()
+                    .filter(|i| live(i))
+                    .cloned()
+                    .map(ListenerId)
+                    .collect()
+            }),
+            _ => Vec::new(),
+        }
+    }
+
+    fn start_stop(&mut self, force: bool) -> Vec<Command> {
+        let targets = self.stop_targets();
+        if targets.is_empty() {
+            self.set_status("Nothing to stop here.", Role::Muted);
+            return Vec::new();
+        }
+        let opts = StopOptions {
+            grace: self.opts.grace,
+            force,
+            many: targets.len() > 1,
+            ..StopOptions::default()
+        };
+        self.plan_seq += 1;
+        let seq = self.plan_seq;
+        self.modal = Modal::Stop(Box::new(StopDialog::new(
+            targets.clone(),
+            opts.clone(),
+            seq,
+        )));
+        vec![Command::PlanStop(seq, targets, opts)]
+    }
+
+    fn on_planned(&mut self, seq: u64, plan: StopPlan, snap: &Snapshot) {
+        let Modal::Stop(d) = &mut self.modal else {
+            return;
+        };
+        if d.phase != Phase::Planning || d.seq != seq {
+            return;
+        }
+        if plan.units.is_empty() {
+            d.lines = vec![stop_dialog::DLine {
+                text: "Nothing to stop. The listener is gone.".into(),
+                role: Role::Muted,
+                right: None,
+            }];
+            d.keys = "n  close".into();
+            d.all_refused = true;
+            d.phase = Phase::Ready;
+            self.dirty = true;
+            return;
+        }
+        let built = stop_dialog::build(
+            &plan,
+            &stop_dialog::Ctx {
+                snap,
+                rows: &self.rows,
+                redact: self.opts.redact,
+                container_grace: self.opts.container_grace,
+                theme: self.theme,
+            },
+        );
+        d.title = built.title;
+        d.lines = built.lines;
+        d.keys = built.keys;
+        d.all_refused = built.all_refused;
+        d.has_compose = built.has_compose;
+        d.can_elevate = built.can_elevate;
+        d.copy_cmd = built.copy_cmd;
+        d.plan = Some(plan);
+        d.phase = Phase::Ready;
+        d.scroll = 0;
+        self.dirty = true;
+    }
+
+    fn on_stop_key(&mut self, k: KeyEvent) -> Vec<Command> {
+        let Modal::Stop(d) = &mut self.modal else {
+            return Vec::new();
+        };
+        let close = matches!(
+            k.code,
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('n' | 'q')
+        );
+        if close {
+            self.modal = Modal::None;
+            return Vec::new();
+        }
+        match k.code {
+            KeyCode::Char('j') | KeyCode::Down => d.scroll += 1,
+            KeyCode::Char('k') | KeyCode::Up => d.scroll = d.scroll.saturating_sub(1),
+            _ => {}
+        }
+        if d.phase != Phase::Ready {
+            return Vec::new();
+        }
+        let seq = self.plan_seq + 1;
+        let replan = |d: &mut StopDialog| {
+            d.phase = Phase::Planning;
+            d.plan = None;
+            d.changed = false;
+            d.seq = seq;
+            vec![Command::PlanStop(seq, d.targets.clone(), d.opts.clone())]
+        };
+        match k.code {
+            KeyCode::Char('e') if d.all_refused && d.can_elevate => {
+                self.modal = Modal::None;
+                self.ask_elevate();
+                Vec::new()
+            }
+            KeyCode::Char('y') if d.all_refused => {
+                let Some(cmd) = d.copy_cmd.clone() else {
+                    return Vec::new();
+                };
+                self.set_status("Copied the command.", Role::Ok);
+                vec![Command::Copy(cmd)]
+            }
+            KeyCode::Char('y') if !d.all_refused => {
+                let Some(plan) = d.plan.take() else {
+                    return Vec::new();
+                };
+                let grace = plan.options.grace;
+                for u in plan.units.iter().filter(|u| u.refusal.is_none()) {
+                    if let Some(r) = self.rows.get_mut(&u.target.0) {
+                        r.stopping = Some((self.now, grace));
+                    }
+                }
+                self.modal = Modal::None;
+                vec![Command::ExecuteStop(plan)]
+            }
+            KeyCode::Char('f') if !d.all_refused => {
+                d.opts.force = !d.opts.force;
+                self.plan_seq = seq;
+                replan(d)
+            }
+            KeyCode::Char('l') if !d.all_refused => {
+                d.opts.only_listener = !d.opts.only_listener;
+                self.plan_seq = seq;
+                replan(d)
+            }
+            KeyCode::Char('c') if d.has_compose => {
+                d.opts.compose = !d.opts.compose;
+                self.plan_seq = seq;
+                replan(d)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn on_stop_finished(&mut self, plan: &StopPlan, report: &StopReport) -> Vec<Command> {
+        for u in &plan.units {
+            if let Some(r) = self.rows.get_mut(&u.target.0) {
+                r.stopping = None;
+            }
+        }
+        let name = |k: &devports_core::model::ProcKey| {
+            self.snap
+                .as_ref()
+                .and_then(|s| s.processes.iter().find(|p| p.key == *k))
+                .map_or_else(
+                    || format!("process {}", k.pid),
+                    |p| {
+                        format!(
+                            "{} {}",
+                            devports_core::schema::sanitize::text(&p.name),
+                            k.pid
+                        )
+                    },
+                )
+        };
+        let mut stale = Vec::new();
+        let mut bad = Vec::new();
+        let mut ok = 0;
+        for (u, o) in plan.units.iter().zip(&report.units) {
+            let p = u.port;
+            match o {
+                UnitOutcome::Stopped | UnitOutcome::AlreadyGone => ok += 1,
+                UnitOutcome::StalePlan => stale.push(u.target.clone()),
+                UnitOutcome::Refused(r) => {
+                    bad.push(format!(
+                        "Port {p}: {}",
+                        stop_dialog::tui_message(r, u.service.as_ref())
+                    ));
+                }
+                UnitOutcome::Survived(ks) => bad.push(format!(
+                    "{p} still held: {}",
+                    ks.iter().map(&name).collect::<Vec<_>>().join(", ")
+                )),
+                UnitOutcome::Respawned { holder, parent } => bad.push(format!(
+                    "{p} still held: {}{}",
+                    holder.as_ref().map_or("a new process".into(), &name),
+                    parent
+                        .as_ref()
+                        .map_or(String::new(), |k| format!(" respawned by {}", name(k)))
+                )),
+                UnitOutcome::Failed(e) => bad.push(format!("Port {p}: could not stop: {e}")),
+            }
+        }
+        if let Some(e) = &report.log_error {
+            bad.push(format!("Actions log: {e}"));
+        }
+        if !bad.is_empty() {
+            self.set_status(bad.join("; "), Role::Alert);
+        } else if ok > 0 {
+            let m = if ok == 1 {
+                "Stopped. The port is free.".to_string()
+            } else {
+                format!("Stopped {}.", plural(ok, "listener", "listeners"))
+            };
+            self.set_status(m, Role::Ok);
+        }
+        self.dirty = true;
+        if stale.is_empty() {
+            return Vec::new();
+        }
+        let opts = plan.options.clone();
+        self.plan_seq += 1;
+        let seq = self.plan_seq;
+        let mut d = StopDialog::new(stale.clone(), opts.clone(), seq);
+        d.changed = true;
+        self.modal = Modal::Stop(Box::new(d));
+        vec![Command::PlanStop(seq, stale, opts)]
+    }
+
+    // ------------------------------------------------------------ mouse
+
+    fn on_mouse(&mut self, m: MouseEvent) -> Vec<Command> {
+        match m.kind {
+            MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
+                let d = if m.kind == MouseEventKind::ScrollDown {
+                    3
+                } else {
+                    -3
+                };
+                if !matches!(self.modal, Modal::None) {
+                    return Vec::new();
+                }
+                if matches!(hit(self, m.column, m.row), Hit::Details) {
+                    self.details_scroll = (self.details_scroll as isize + d).max(0) as usize;
+                } else {
+                    self.move_cursor(d);
+                }
+                self.dirty = true;
+            }
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.dirty = true;
+                if !matches!(self.modal, Modal::None) {
+                    let inside = crate::views::modal_rect(self).is_some_and(|r| {
+                        r.contains(ratatui::layout::Position::new(m.column, m.row))
+                    });
+                    if !inside {
+                        self.modal = Modal::None;
+                    }
+                    return Vec::new();
+                }
+                match hit(self, m.column, m.row) {
+                    Hit::Head(key) => self.sort_by(key),
+                    Hit::Item(i) => {
+                        let double = self.last_click.is_some_and(|(t, j)| {
+                            j == i && self.now.duration_since(t) < Duration::from_millis(400)
+                        });
+                        self.set_cursor_idx(i);
+                        self.last_click = Some((self.now, i));
+                        if let Some(Item::Group(g)) = self.items.get(i).cloned() {
+                            if !double {
+                                if !self.folded.remove(&g.key) {
+                                    self.folded.insert(g.key);
+                                }
+                                self.rebuild();
+                            }
+                        } else if double {
+                            self.details_open = !self.details_open;
+                        }
+                    }
+                    Hit::Details | Hit::Footer | Hit::None => {}
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+}

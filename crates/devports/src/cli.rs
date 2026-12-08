@@ -49,6 +49,9 @@ pub struct Global {
     /// Re-run the command through sudo, doas or UAC
     #[arg(long, global = true)]
     pub elevate: bool,
+    /// Set by the TUI when it restarts itself elevated: the id of the invoking user
+    #[arg(long, global = true, hide = true, value_name = "uid")]
+    pub elevated_for: Option<u32>,
     /// Only results, no notes
     #[arg(short, long, global = true)]
     pub quiet: bool,
@@ -394,6 +397,44 @@ pub enum ConfigCmd {
     Rules,
 }
 
+#[derive(Args, Debug, Clone)]
+pub struct McpArgs {
+    /// Do not register tools that change anything
+    #[arg(long)]
+    pub read_only: bool,
+    /// Stop scope (7.4); default from config, which defaults to mine
+    #[arg(long, value_enum, value_name = "scope")]
+    pub allow_stop: Option<StopScope>,
+    #[command(subcommand)]
+    pub cmd: Option<McpCmd>,
+}
+
+#[derive(Subcommand, Debug, Clone)]
+pub enum McpCmd {
+    /// Print the snippet or command that registers the server with a client
+    Config { client: McpClient },
+    /// Print the tool list with schemas, for inspection
+    Tools,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum McpClient {
+    ClaudeCode,
+    Codex,
+    Cursor,
+    Gemini,
+    Vscode,
+    Generic,
+}
+
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopScope {
+    None,
+    Mine,
+    Project,
+    User,
+}
+
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
     Bash,
@@ -441,10 +482,7 @@ pub enum Command {
     /// Report what devports can and cannot see on this machine
     Doctor(DoctorArgs),
     /// Run the MCP server on stdio
-    Mcp {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
-        args: Vec<String>,
-    },
+    Mcp(McpArgs),
     /// Show, check and initialise the config
     Config {
         #[command(subcommand)]

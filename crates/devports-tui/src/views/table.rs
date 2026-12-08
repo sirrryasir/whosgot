@@ -1,0 +1,394 @@
+//! The main table (spec 4.2) and its geometry, which the mouse handler shares.
+
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+
+use crate::app::App;
+use crate::state::{
+    Item, Row, SortKey, ViewMode, bind_label, conn_label, origin_label, owner_label, port_label,
+    project_label, state_label, up_label,
+};
+use crate::theme::Role;
+use crate::views::{fill, fit, grouped, put};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Col {
+    Port,
+    Bind,
+    Project,
+    App,
+    Origin,
+    Up,
+    State,
+    Conn,
+    Pid,
+    User,
+}
+
+impl Col {
+    fn title(self) -> &'static str {
+        match self {
+            Col::Port => "PORT",
+            Col::Bind => "BIND",
+            Col::Project => "PROJECT",
+            Col::App => "APP",
+            Col::Origin => "ORIGIN",
+            Col::Up => "UP",
+            Col::State => "STATE",
+            Col::Conn => "CONN",
+            Col::Pid => "PID",
+            Col::User => "USER",
+        }
+    }
+
+    fn fixed(self) -> u16 {
+        match self {
+            Col::Port => 9,
+            Col::Bind => 8,
+            Col::Origin => 14,
+            Col::Up => 8,
+            Col::State => 8,
+            Col::Conn => 5,
+            Col::Pid => 7,
+            Col::User => 8,
+            Col::Project | Col::App => 0,
+        }
+    }
+
+    fn sort_key(self) -> Option<SortKey> {
+        Some(match self {
+            Col::Port => SortKey::Port,
+            Col::Bind => SortKey::Exposure,
+            Col::Project => SortKey::Project,
+            Col::App => SortKey::App,
+            Col::Origin => SortKey::Origin,
+            Col::Up => SortKey::Uptime,
+            Col::State => SortKey::State,
+            Col::Conn => SortKey::Conn,
+            Col::Pid | Col::User => return None,
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Placed {
+    pub col: Col,
+    pub x: u16,
+    pub w: u16,
+}
+
+pub struct Layout {
+    /// Between the two rules.
+    pub body: Rect,
+    /// Table part of the body (column heads and rows).
+    pub table: Rect,
+    pub heads_y: u16,
+    pub rows: Rect,
+    pub details: Option<Rect>,
+}
+
+const SIDE_PANE: u16 = 62;
+const FLEX_MIN: u16 = 12;
+
+pub fn layout(size: (u16, u16), details_open: bool) -> Layout {
+    let (w, h) = size;
+    let body = Rect::new(0, 2, w, h.saturating_sub(4));
+    let mut table = body;
+    let mut details = None;
+    if details_open {
+        if w >= 140 {
+            details = Some(Rect::new(w - SIDE_PANE, body.y, SIDE_PANE, body.height));
+            table.width = w - SIDE_PANE;
+        } else {
+            let dh = 12.min(body.height / 2);
+            details = Some(Rect::new(0, body.bottom() - dh, w, dh));
+            table.height = body.height - dh;
+        }
+    }
+    let rows = Rect::new(
+        table.x,
+        table.y + 1,
+        table.width,
+        table.height.saturating_sub(1),
+    );
+    Layout {
+        body,
+        table,
+        heads_y: table.y,
+        rows,
+        details,
+    }
+}
+
+pub fn rows_height(app: &App) -> usize {
+    layout(app.size, app.details_open && !app.items.is_empty())
+        .rows
+        .height as usize
+}
+
+pub fn columns(width: u16, grouped: bool, show_user: bool) -> Vec<Placed> {
+    let x0: u16 = if grouped { 5 } else { 3 };
+    let mut cols = vec![Col::Port, Col::Bind];
+    if !grouped {
+        cols.push(Col::Project);
+    }
+    cols.push(Col::App);
+    if width >= 60 {
+        cols.extend([Col::Origin, Col::Up, Col::State, Col::Conn]);
+        if width >= 120 {
+            cols.push(Col::Pid);
+        }
+        if width >= 140 || show_user {
+            cols.push(Col::User);
+        }
+    }
+    let need = |cols: &[Col]| {
+        let flex = cols
+            .iter()
+            .filter(|c| matches!(c, Col::Project | Col::App))
+            .count() as u16;
+        x0 + cols.iter().map(|c| c.fixed()).sum::<u16>() + flex * FLEX_MIN + cols.len() as u16
+    };
+    for drop in [
+        Col::User,
+        Col::Conn,
+        Col::Pid,
+        Col::State,
+        Col::Origin,
+        Col::Up,
+    ] {
+        if need(&cols) <= width {
+            break;
+        }
+        cols.retain(|c| *c != drop);
+    }
+    let flex = cols
+        .iter()
+        .filter(|c| matches!(c, Col::Project | Col::App))
+        .count() as u16;
+    let extra = width.saturating_sub(need(&cols));
+    let mut x = x0;
+    cols.into_iter()
+        .map(|col| {
+            // The app column gets two thirds of the spare room when both are shown.
+            let w = if col == Col::App {
+                (FLEX_MIN + if flex == 2 { extra - extra / 3 } else { extra }).min(40)
+            } else if col == Col::Project {
+                (FLEX_MIN + extra / 3).min(28)
+            } else {
+                col.fixed()
+            };
+            let p = Placed { col, x, w };
+            x += w + 1;
+            p
+        })
+        .collect()
+}
+
+fn show_user(app: &App) -> bool {
+    app.rows.values().any(|r| {
+        r.shown
+            && !r.is_gone()
+            && r.doc
+                .owner
+                .as_ref()
+                .is_some_and(|o| o.user.is_some() && o.user != app.host.user)
+    })
+}
+
+pub fn cols_for(app: &App, width: u16) -> Vec<Placed> {
+    columns(width, app.view != ViewMode::Flat, show_user(app))
+}
+
+pub enum Hit {
+    Head(SortKey),
+    Item(usize),
+    Details,
+    Footer,
+    None,
+}
+
+pub fn hit(app: &App, x: u16, y: u16) -> Hit {
+    let lay = layout(app.size, app.details_open && !app.items.is_empty());
+    if y + 1 == app.size.1 {
+        return Hit::Footer;
+    }
+    if lay.details.is_some_and(|d| d.contains((x, y).into())) {
+        return Hit::Details;
+    }
+    if y == lay.heads_y {
+        return cols_for(app, lay.table.width)
+            .iter()
+            .find(|p| x >= p.x && x < p.x + p.w)
+            .and_then(|p| p.col.sort_key())
+            .map_or(Hit::None, Hit::Head);
+    }
+    if lay.rows.contains((x, y).into()) {
+        let i = app.scroll + (y - lay.rows.y) as usize;
+        if i < app.items.len() {
+            return Hit::Item(i);
+        }
+    }
+    Hit::None
+}
+
+fn cell(app: &App, r: &Row, col: Col) -> (String, Role) {
+    let d = &r.doc;
+    let t = &app.theme;
+    match col {
+        Col::Port => (port_label(d, r.merged), Role::Normal),
+        Col::Project | Col::App | Col::Origin | Col::State
+            if app.staging && !r.is_gone() && r.stopping.is_none() =>
+        {
+            (t.loading().to_string(), Role::Muted)
+        }
+        Col::Bind => {
+            let b = bind_label(d);
+            let bang = if r.exposed() { " !" } else { "" };
+            let role = match b {
+                "public" => Role::Alert,
+                "LAN" | "vpn" | "all" if r.exposed() => Role::Warn,
+                _ => Role::Normal,
+            };
+            (format!("{b}{bang}"), role)
+        }
+        Col::Project => (project_label(d), Role::Normal),
+        Col::App => {
+            let mut s = crate::state::app_label(d);
+            if app.view != ViewMode::Flat
+                && let Some(w) = d
+                    .project
+                    .as_ref()
+                    .and_then(|p| p.vcs.as_ref()?.worktree.clone())
+            {
+                s.push_str(&format!(" @{w}"));
+            }
+            if r.restricted() {
+                s.push_str(&format!(" {}", t.restricted()));
+            }
+            (s, Role::Normal)
+        }
+        Col::Origin => {
+            let role = if d.origin.confidence == "low" {
+                Role::Warn
+            } else {
+                Role::Normal
+            };
+            (origin_label(d, t.orphan()), role)
+        }
+        Col::Up => (up_label(d), Role::Normal),
+        Col::State => {
+            if r.stopping.is_some() {
+                return ("stopping".into(), Role::Warn);
+            }
+            let s = state_label(d);
+            let role = match s {
+                "active" => Role::Ok,
+                "idle" => Role::Warn,
+                "stale" => Role::Stale,
+                _ => Role::Muted,
+            };
+            (s.to_string(), role)
+        }
+        Col::Conn => (conn_label(d), Role::Normal),
+        Col::Pid => (
+            d.process
+                .as_ref()
+                .map_or_else(|| "-".into(), |p| p.pid.to_string()),
+            Role::Normal,
+        ),
+        Col::User => (owner_label(d), Role::Normal),
+    }
+}
+
+fn row_role(r: &Row) -> Role {
+    if r.is_gone() {
+        Role::Gone
+    } else if r.restricted() {
+        Role::Restricted
+    } else if r.doc.staleness.verdict == "stale" {
+        Role::Muted
+    } else {
+        Role::Normal
+    }
+}
+
+pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
+    let t = app.theme;
+    let cols = cols_for(app, lay.table.width);
+    let right = lay.table.right();
+    let grouped_view = app.view != ViewMode::Flat;
+    // Column heads.
+    for p in &cols {
+        let mut title = p.col.title().to_string();
+        if p.col.sort_key() == Some(app.sort.0) {
+            let up = if app.sort.1 { "v" } else { "^" };
+            title = format!("{title}{up}");
+        }
+        put(
+            buf,
+            lay.table.x + p.x,
+            lay.heads_y,
+            &fit(&title, p.w as usize, t.ellipsis()),
+            t.style(Role::Muted),
+            right,
+        );
+    }
+    for (n, item) in app
+        .items
+        .iter()
+        .skip(app.scroll)
+        .take(lay.rows.height as usize)
+        .enumerate()
+    {
+        let y = lay.rows.y + n as u16;
+        let idx = app.scroll + n;
+        let at_cursor = idx == app.cursor_idx;
+        match item {
+            Item::Group(g) => grouped::render_header(app, g, y, lay.table, at_cursor, buf),
+            Item::Row(id) => {
+                let Some(r) = app.rows.get(id) else { continue };
+                let mut base = t.style(row_role(r));
+                if app.marks.contains(id) {
+                    base = base.patch(t.style(Role::Marked));
+                }
+                let line = if at_cursor {
+                    t.style(Role::Selected)
+                } else {
+                    Style::default()
+                };
+                fill(buf, Rect::new(lay.table.x, y, lay.table.width, 1), line);
+                if at_cursor {
+                    put(buf, 1, y, ">", line, right);
+                }
+                let mark = if app.marks.contains(id) {
+                    Some(("*", Role::Marked))
+                } else if r.new_until.is_some() {
+                    Some(("+", Role::New))
+                } else {
+                    None
+                };
+                if let Some((m, role)) = mark {
+                    put(buf, 2, y, m, t.style(role).patch(line), right);
+                }
+                for p in &cols {
+                    let (text, role) = cell(app, r, p.col);
+                    let style = match role {
+                        Role::Normal => base,
+                        _ => base.patch(t.style(role)),
+                    }
+                    .patch(line);
+                    let text = fit(&text, p.w as usize, t.ellipsis());
+                    let x = if p.col == Col::Conn {
+                        (lay.table.x + p.x + p.w).saturating_sub(crate::views::width(&text) as u16)
+                    } else {
+                        lay.table.x + p.x
+                    };
+                    put(buf, x, y, &text, style, right);
+                }
+                let _ = grouped_view;
+            }
+        }
+    }
+}

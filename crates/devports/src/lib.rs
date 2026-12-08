@@ -72,9 +72,8 @@ fn dispatch(cli: Cli, args: &[OsString]) -> Outcome {
     }
     let ctx = Ctx::new(cli.global);
     match cli.command {
-        None if ctx.out_tty && std::io::stdin().is_terminal() => {
-            println!("TUI not built yet. Try `devports ls`, or `devports --help`.");
-            Ok(0)
+        None if ctx.out_tty && std::io::stdin().is_terminal() && !ctx.g.json => {
+            commands::tui::run(&ctx)
         }
         None => commands::ls::run(
             &ctx,
@@ -93,7 +92,7 @@ fn dispatch(cli: Cli, args: &[OsString]) -> Outcome {
         Some(Command::Leases { cmd }) => commands::leases::run(&ctx, cmd.as_ref()),
         Some(Command::Open(a)) => commands::open::run(&ctx, &a),
         Some(Command::Doctor(a)) => commands::doctor::run(&ctx, &a),
-        Some(Command::Mcp { .. }) => commands::mcp::run(),
+        Some(Command::Mcp(a)) => commands::mcp::run(&ctx, &a),
         Some(Command::Config { cmd }) => commands::config::run(&ctx, &cmd),
         Some(Command::Completions { shell }) => commands::completions::run(shell),
         Some(Command::Schema { version }) => commands::schema::run(version),

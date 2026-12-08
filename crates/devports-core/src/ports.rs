@@ -54,6 +54,27 @@ pub struct FreePorts {
 /// Leases by port, as stored in `<state_dir>/leases.json`.
 pub type Leases = BTreeMap<u16, Lease>;
 
+/// The live lease on `port` in `<dir>/leases.json`, if any. Reads only.
+pub fn lease_at(dir: &std::path::Path, port: u16, now: std::time::SystemTime) -> Option<Lease> {
+    let text = std::fs::read_to_string(dir.join("leases.json")).ok()?;
+    let leases: Leases = serde_json::from_str(&text).ok()?;
+    leases.get(&port).filter(|l| l.expires_at > now).cloned()
+}
+
+/// Drop these ports' leases when `holder` still owns them.
+pub fn release_at(dir: &std::path::Path, ports: &[u16], holder: &str) -> std::io::Result<()> {
+    let path = dir.join("leases.json");
+    if !path.exists() {
+        return Ok(());
+    }
+    crate::ledger::locked_update(&path, |l: &mut Leases| {
+        let before = l.len();
+        l.retain(|p, x| !(ports.contains(p) && x.holder == holder));
+        l.len() != before
+    })
+    .map(|_: Leases| ())
+}
+
 /// Lowest free ports in the range. A port is free when no listener in the snapshot holds it
 /// for the requested protocols, it is not avoided, and `can_bind` succeeds for each protocol.
 pub fn find_free(

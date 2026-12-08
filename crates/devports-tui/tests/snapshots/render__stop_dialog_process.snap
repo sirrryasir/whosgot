@@ -1,0 +1,34 @@
+---
+source: crates/devports-tui/tests/render.rs
+expression: h.text()
+---
+ devports   11 listeners   5 hidden   0 stale   5 exposed                         laptop   every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
+   3000      all !    shop          web (container) compose        -                     0 root
+   3001      all !    shop          api (container) compose        -                     0 root
+   3100      local    docs-site     Vite            vscode         1h 16m   active       1 dev
+ > 3210      local    shop-web      Next.js 16      claude-code †  1h 16m                0 dev
+   3211      all !    shop-ml       Uvicorn         tmux           1h 16m                0 dev
+   3212   ┌─ Stop port 3210 ─────────────────────────────────────────────────────────────┐ dev
+   3773   │                                                                              │ dev
+   5433   │  Next.js 16   shop-web   127.0.0.1:3210                                      │ root
+   9000   │  Started 1h 16m ago by Claude Code (session ended).                          │ root
+   9001   │                                                                              │ root
+   46363  │  This signals 1 process:                                                     │ dev
+          │     47001  node node_modules/.bin/next dev -p 3210          holds port 3210  │
+          │                                                                              │
+          │  SIGTERM now. SIGKILL after 5s for any that remain.                          │
+          │                                                                              │
+          │  y stop    f force now    l listener only    n cancel                        │
+          │                                                                              │
+          └──────────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
