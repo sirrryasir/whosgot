@@ -400,6 +400,9 @@ fn stop_unit_lists_every_port_that_goes_away() {
             // Another process holds this one too: it stays open.
             socket("127.0.0.1:3600", &[200, 300], 1000),
             socket("127.0.0.1:3700", &[], 1000),
+            // On another address or protocol another process has the port too.
+            socket("127.0.0.1:3800", &[200], 1000),
+            socket("[::1]:3800", &[300], 1000),
         ],
         vec![
             login_shell(100, 1),

@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 
 use whosgot_core::schema::ListenerDoc;
 
+use crate::theme::Role;
+
 pub const NEW_FOR: Duration = Duration::from_secs(3);
 pub const GONE_FOR: Duration = Duration::from_secs(2);
 pub const RESORT_EVERY: Duration = Duration::from_secs(10);
@@ -34,13 +36,13 @@ impl SortKey {
     pub fn name(self) -> &'static str {
         match self {
             SortKey::Port => "port",
-            SortKey::Uptime => "uptime",
+            SortKey::Uptime => "up",
             SortKey::Project => "project",
             SortKey::App => "app",
-            SortKey::Origin => "origin",
+            SortKey::Origin => "started by",
             SortKey::Conn => "connections",
             SortKey::State => "state",
-            SortKey::Exposure => "exposure",
+            SortKey::Exposure => "who can reach it",
         }
     }
 }
@@ -124,6 +126,8 @@ pub struct GroupInfo {
 pub enum Item {
     Group(GroupInfo),
     Row(String),
+    /// The blank line between two blocks; the cursor skips it.
+    Gap,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -171,12 +175,96 @@ pub fn duration(secs: u64) -> String {
     }
 }
 
+/// What the dot of a row says. The note column says the two bad ones in words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Network,
+    Stale,
+    InUse,
+    Quiet,
+}
+
+impl State {
+    pub fn of(r: &Row) -> Self {
+        let d = &r.doc;
+        let used = match d.activity.connections {
+            Some(n) => n > 0,
+            None => d.staleness.verdict == "active",
+        };
+        if r.exposed() {
+            State::Network
+        } else if d.staleness.verdict == "stale" {
+            State::Stale
+        } else if used {
+            State::InUse
+        } else {
+            State::Quiet
+        }
+    }
+
+    pub fn role(self) -> Role {
+        match self {
+            State::Network => Role::Network,
+            State::Stale => Role::Stale,
+            State::InUse => Role::Ok,
+            State::Quiet => Role::Muted,
+        }
+    }
+}
+
+/// What is wrong with a row, the worst first. Nothing when all is well.
+pub fn notes(r: &Row) -> Vec<(&'static str, Role)> {
+    if r.is_gone() {
+        return vec![("gone", Role::Normal)];
+    }
+    if r.stopping.is_some() {
+        return vec![("stopping", Role::Warn)];
+    }
+    let mut v = Vec::new();
+    let stale = r.doc.staleness.verdict == "stale";
+    if r.exposed() {
+        let public = r.doc.exposure.level == "public";
+        v.push((if public { "public" } else { "network" }, Role::Network));
+    }
+    if stale {
+        v.push(("stale", Role::Stale));
+    } else if r.doc.origin.orphaned {
+        v.push(("orphan", Role::Stale));
+    }
+    if r.restricted() {
+        v.push(("limited", Role::Normal));
+    }
+    v
+}
+
+/// `Claude Code`, or nothing when it is not known.
+pub fn starter_name(d: &ListenerDoc) -> Option<String> {
+    let o = &d.origin;
+    o.name.clone().or_else(|| o.id.clone())
+}
+
+/// The cell of the STARTED BY column. A `?` marks a guess.
+pub fn starter(d: &ListenerDoc) -> String {
+    let name = match d.origin.id.as_deref() {
+        Some("compose") => "compose".into(),
+        _ => starter_name(d).unwrap_or_else(|| "-".into()),
+    };
+    let guess = d.origin.confidence == "low" && name != "-";
+    format!("{name}{}", if guess { "?" } else { "" })
+}
+
+/// `Next.js 16`; empty without a known framework.
+pub fn framework_label(d: &ListenerDoc) -> String {
+    let Some(f) = &d.framework else {
+        return String::new();
+    };
+    let major = f.version.as_deref().and_then(|v| v.split('.').next());
+    major.map_or_else(|| f.name.clone(), |m| format!("{} {m}", f.name))
+}
+
 /// `Next.js 16`, `api (container)`, or the process label.
 pub fn app_label(d: &ListenerDoc) -> String {
-    let base = d.framework.as_ref().map(|f| {
-        let major = f.version.as_deref().and_then(|v| v.split('.').next());
-        major.map_or_else(|| f.name.clone(), |m| format!("{} {m}", f.name))
-    });
+    let base = d.framework.as_ref().map(|_| framework_label(d));
     match (&d.container, base) {
         (Some(_), Some(b)) => format!("{b} (container)"),
         (Some(c), None) => format!(
@@ -194,71 +282,8 @@ pub fn app_label(d: &ListenerDoc) -> String {
     }
 }
 
-pub fn bind_label(d: &ListenerDoc) -> &'static str {
-    match (d.exposure.level.as_str(), d.exposure.wildcard) {
-        ("public", _) => "public",
-        (_, true) => "all",
-        ("loopback", _) => "local",
-        ("host", _) => "host",
-        ("vpn", _) => "vpn",
-        ("lan", _) => "LAN",
-        _ => "-",
-    }
-}
-
-pub fn origin_label(d: &ListenerDoc, orphan_mark: &str) -> String {
-    let mut s = d.origin.id.clone().unwrap_or_else(|| d.origin.kind.clone());
-    if d.origin.orphaned {
-        s.push(' ');
-        s.push_str(orphan_mark);
-    }
-    if d.origin.confidence == "low" {
-        s.push('?');
-    }
-    s
-}
-
-pub fn project_label(d: &ListenerDoc) -> String {
-    d.project
-        .as_ref()
-        .map_or_else(|| "-".into(), |p| p.display_name.clone())
-}
-
-pub fn port_label(d: &ListenerDoc, others: usize) -> String {
-    let mut s = d.port.to_string();
-    if d.protocol == "udp" {
-        s.push_str("/udp");
-    }
-    if others > 0 {
-        s.push_str(&format!(" +{others}"));
-    }
-    s
-}
-
 pub fn up_label(d: &ListenerDoc) -> String {
     d.uptime_secs.map_or_else(|| "-".into(), duration)
-}
-
-/// Unknown is blank (spec 4.2).
-pub fn conn_label(d: &ListenerDoc) -> String {
-    d.activity
-        .connections
-        .map_or_else(String::new, |c| c.to_string())
-}
-
-pub fn state_label(d: &ListenerDoc) -> &str {
-    match d.staleness.verdict.as_str() {
-        v @ ("active" | "idle" | "stale") => v,
-        _ => "",
-    }
-}
-
-pub fn owner_label(d: &ListenerDoc) -> String {
-    d.owner
-        .as_ref()
-        .map(|o| o.user.clone().unwrap_or_else(|| o.uid.clone()))
-        .or_else(|| d.process.as_ref().and_then(|p| p.user.clone()))
-        .unwrap_or_else(|| "-".into())
 }
 
 /// Home shortened to `~`.
@@ -285,9 +310,9 @@ pub fn group_of(d: &ListenerDoc, mode: ViewMode) -> Option<(String, String)> {
             (format!("p:{root}"), p.name.clone())
         }),
         ViewMode::Origin => {
-            let id = d.origin.id.clone().unwrap_or_else(|| d.origin.kind.clone());
+            let id = starter_name(d).unwrap_or_else(|| "(not known)".into());
             let name = match &d.origin.session {
-                Some(s) if s.alive => format!("{id} (session alive, pid {})", s.root_pid),
+                Some(s) if s.alive => format!("{id}, session {}", s.root_pid),
                 Some(_) => format!("{id} (session ended)"),
                 None => id,
             };
@@ -298,7 +323,7 @@ pub fn group_of(d: &ListenerDoc, mode: ViewMode) -> Option<(String, String)> {
 
 pub fn worst(rows: &[&Row]) -> Option<&'static str> {
     if rows.iter().any(|r| r.exposed()) {
-        Some("exposed")
+        Some("network")
     } else if rows.iter().any(|r| r.doc.staleness.verdict == "stale") {
         Some("stale")
     } else {

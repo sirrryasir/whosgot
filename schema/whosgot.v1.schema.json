@@ -1438,6 +1438,17 @@
         "forced": {
           "type": "boolean"
         },
+        "free_ports": {
+          "default": [],
+          "description": "The `ports` that had no listener, on any address or protocol, after the stop.",
+          "items": {
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
         "message": {
           "type": [
             "string",
@@ -1445,6 +1456,7 @@
           ]
         },
         "port_free": {
+          "description": "Nothing at all listens on the first of `ports` any more: that port was looked at after\nthe stop. `free_ports` has the others.",
           "type": "boolean"
         },
         "ports": {
@@ -1471,6 +1483,7 @@
       },
       "required": [
         "forced",
+        "free_ports",
         "message",
         "port_free",
         "ports",

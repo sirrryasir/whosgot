@@ -250,6 +250,8 @@ pub fn run(engine: Engine, stopper: Engine, opts: TuiOptions) -> anyhow::Result<
             exit = Exit::Signal(sig);
             break;
         }
+        // The time of this event, not of the one before it.
+        app.set_now(Instant::now());
         let mut cmds = app.handle(ev);
         cmds.extend(app.handle(Event::Tick(Instant::now())));
         for c in cmds {
@@ -295,16 +297,33 @@ pub fn run(engine: Engine, stopper: Engine, opts: TuiOptions) -> anyhow::Result<
     if stops.busy.load(Ordering::SeqCst) {
         eprintln!("Finishing the stop that is running. Press ctrl-c again to leave now.");
     }
-    Ok(shutdown(&rx, [worker, stops.handle]).unwrap_or(exit))
+    let exit = shutdown(&mut app, &rx, [worker, stops.handle]).unwrap_or(exit);
+    if let Some(s) = app.farewell() {
+        // The terminal may be gone already; then there is nobody to tell.
+        let _ = writeln!(stdout(), "{s}");
+    }
+    Ok(exit)
 }
 
 /// Waits for the threads to end. A second termination signal ends the wait at once: its exit
-/// is returned, and the threads die with the process.
-fn shutdown(rx: &Receiver<Event>, threads: [std::thread::JoinHandle<()>; 2]) -> Option<Exit> {
+/// is returned, and the threads die with the process. `app` hears how the last stop ended.
+fn shutdown(
+    app: &mut App,
+    rx: &Receiver<Event>,
+    threads: [std::thread::JoinHandle<()>; 2],
+) -> Option<Exit> {
     while threads.iter().any(|t| !t.is_finished()) {
-        if let Ok(Event::Signal(sig)) = rx.recv_timeout(Duration::from_millis(50)) {
-            return Some(Exit::Signal(sig));
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Event::Signal(sig)) => return Some(Exit::Signal(sig)),
+            Ok(e @ Event::StopFinished(..)) => drop(app.handle(e)),
+            _ => {}
         }
+    }
+    for e in rx
+        .try_iter()
+        .filter(|e| matches!(e, Event::StopFinished(..)))
+    {
+        app.handle(e);
     }
     for t in threads {
         let _ = t.join();

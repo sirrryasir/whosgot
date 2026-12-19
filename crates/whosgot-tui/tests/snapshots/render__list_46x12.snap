@@ -1,0 +1,16 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "shop(46, 12).text()"
+---
+  whosgot   11 ports   5 open to network
+
+   PROJECT       PORT  APP           NOTE
+ ● docs-site     3100  Vite
+
+ ● shop          3000  web           network
+ ●               3001  api           network
+───────────────────── 8 more: tab, then j k ──
+ 3100  Vite
+ ● In use. 1 connection open.
+
+  / find   x stop   o open   ? all keys

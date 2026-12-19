@@ -8,30 +8,58 @@ fn flat(w: u16, h: u16) -> H {
     H::new("laptop", (w, h))
 }
 
+fn shop(w: u16, h: u16) -> H {
+    H::with("laptop", (w, h), opts(), true)
+}
+
 #[test]
-fn flat_100x30() {
-    let h = flat(100, 30);
+fn list_46x12() {
+    assert_snapshot!(shop(46, 12).text());
+}
+
+#[test]
+fn list_60x20() {
+    assert_snapshot!(shop(60, 20).text());
+}
+
+#[test]
+fn list_80x24() {
+    assert_snapshot!(shop(80, 24).text());
+}
+
+#[test]
+fn list_120x35() {
+    assert_snapshot!(shop(120, 35).text());
+}
+
+#[test]
+fn list_200x50() {
+    let mut h = shop(200, 50);
+    h.go_to(3210);
     assert_snapshot!(h.text());
 }
 
 #[test]
-fn flat_80x24() {
-    assert_snapshot!(flat(80, 24).text());
+fn stop_question_at_every_size() {
+    for (w, hh) in [(46, 12), (80, 24), (120, 35)] {
+        let mut h = shop(w, hh);
+        h.go_to(3210);
+        h.open_stop('x');
+        assert_snapshot!(format!("stop_{w}x{hh}"), h.text());
+    }
 }
 
 #[test]
-fn flat_140x40() {
-    assert_snapshot!(flat(140, 40).text());
-}
-
-#[test]
-fn flat_200x50() {
-    assert_snapshot!(flat(200, 50).text());
-}
-
-#[test]
-fn flat_60x20() {
-    assert_snapshot!(flat(60, 20).text());
+fn actions_of_a_row_and_of_a_group() {
+    let mut h = shop(120, 35);
+    h.go_to(3210);
+    h.code(crossterm::event::KeyCode::Enter);
+    let row = h.text();
+    h.code(crossterm::event::KeyCode::Esc);
+    h.keys("2g");
+    h.code(crossterm::event::KeyCode::Enter);
+    let group = h.text();
+    assert_snapshot!(format!("{row}\n{group}"));
 }
 
 #[test]
@@ -59,7 +87,6 @@ fn grouped_by_origin() {
 fn details_below() {
     let mut h = H::with("laptop", (100, 30), opts(), true);
     h.go_to(3212);
-    h.code(crossterm::event::KeyCode::Enter);
     assert_snapshot!(h.text());
 }
 
@@ -67,14 +94,12 @@ fn details_below() {
 fn details_right_of_the_table() {
     let mut h = H::with("laptop", (140, 40), opts(), true);
     h.go_to(3211);
-    h.code(crossterm::event::KeyCode::Enter);
     assert_snapshot!(h.text());
 }
 
 #[test]
 fn details_of_a_stale_orphan() {
-    let mut h = H::new("orphans", (100, 30));
-    h.code(crossterm::event::KeyCode::Enter);
+    let h = H::new("orphans", (120, 35));
     assert_snapshot!(h.text());
 }
 
@@ -293,16 +318,16 @@ fn no_color_leaves_only_modifiers() {
     // The cursor row is still marked by reverse video and the state still has a word.
     let dump = style_dump(&buf, h.app.theme);
     assert!(dump.contains("selected"));
-    assert!(buf_text(&buf).contains("active"));
+    assert!(buf_text(&buf).contains("network"));
     assert_snapshot!(dump);
 }
 
 #[test]
-fn restricted_row_is_dim_with_marker_and_stopping_row_says_so() {
+fn restricted_row_says_so() {
     let mut h = H::new("restricted", (100, 30));
     h.key('a');
     let t = h.text();
-    assert!(t.contains('\u{2298}'), "{t}");
+    assert!(t.contains("limited"), "{t}");
 }
 
 #[test]

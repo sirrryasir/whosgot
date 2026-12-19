@@ -180,7 +180,7 @@ fn result_name(o: &UnitOutcome) -> &'static str {
     }
 }
 
-fn message(o: &UnitOutcome) -> Option<String> {
+fn message(o: &UnitOutcome, container: bool) -> Option<String> {
     Some(match o {
         UnitOutcome::Refused(r) => sanitize::text(&r.message),
         UnitOutcome::Respawned { holder, parent } => format!(
@@ -196,6 +196,9 @@ fn message(o: &UnitOutcome) -> Option<String> {
             "The process or the port's holder changed since the plan was made; nothing more was signalled.".into()
         }
         UnitOutcome::Failed(e) => sanitize::text(&e.to_string()),
+        UnitOutcome::Unknown if container => {
+            "The container is gone, but the port could not be checked.".into()
+        }
         UnitOutcome::Unknown => {
             "The processes exited, but the port could not be checked afterwards.".into()
         }
@@ -248,11 +251,30 @@ fn list(ports: &[u16]) -> String {
     v.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
 }
 
-fn now_free(ports: &[u16]) -> String {
-    match ports {
-        [p] => format!("Port {p} is free."),
-        _ => format!("Ports {} are free.", list(ports)),
-    }
+/// What became of a stopped unit's `ports`: `free` are the ones seen without a listener.
+fn now_free(ports: &[u16], free: &[u16]) -> String {
+    let kept: Vec<u16> = ports
+        .iter()
+        .copied()
+        .filter(|p| !free.contains(p))
+        .collect();
+    let say = |v: &[u16], one: &str, many: &str| match v {
+        [] => None,
+        [p] => Some(format!("Port {p} {one}.")),
+        _ => Some(format!("Ports {} {many}.", list(v))),
+    };
+    [
+        say(free, "is free", "are free"),
+        say(
+            &kept,
+            "still has another listener",
+            "still have other listeners",
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" ")
 }
 
 /// The plan in words, one block per unit.
@@ -345,6 +367,7 @@ fn print_plan(v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Config) {
 fn build_report(
     plan: &StopPlan,
     outcomes: &[UnitOutcome],
+    free: &[Vec<u16>],
     forced: &[bool],
     took: Duration,
 ) -> ReportDoc {
@@ -357,12 +380,13 @@ fn build_report(
             ports: u.ports.clone(),
             result: result_name(o).into(),
             forced: forced.get(i).copied().unwrap_or(false) || plan.options.force,
-            port_free: matches!(o, UnitOutcome::Stopped | UnitOutcome::AlreadyGone),
+            port_free: free.get(i).is_some_and(|f| f.contains(&u.port)),
+            free_ports: free.get(i).cloned().unwrap_or_default(),
             survivors: match o {
                 UnitOutcome::Survived(ks) => ks.iter().map(|k| k.pid).collect(),
                 _ => Vec::new(),
             },
-            message: message(o),
+            message: message(o, u.container.is_some()),
         })
         .collect();
     ReportDoc {
@@ -415,11 +439,9 @@ pub fn run(
     let runnable: Vec<&StopUnit> = plan.units.iter().filter(|u| u.refusal.is_none()).collect();
     let mut forced = vec![false; plan.units.len()];
     let begun = Instant::now();
-    let outcomes: Vec<UnitOutcome> = if runnable.is_empty() {
-        plan.units
-            .iter()
-            .filter_map(|u| u.refusal.clone().map(UnitOutcome::Refused))
-            .collect()
+    let (outcomes, free): (Vec<UnitOutcome>, Vec<Vec<u16>>) = if runnable.is_empty() {
+        let refused = plan.units.iter().filter_map(|u| u.refusal.clone());
+        (refused.map(UnitOutcome::Refused).collect(), Vec::new())
     } else {
         if !args.yes {
             if !ctx.in_tty {
@@ -493,18 +515,29 @@ pub fn run(
         if let Some(e) = &report.log_error {
             ctx.note(&format!("whosgot: warning: {e}"));
         }
-        report.units
+        (report.units, free_at_the_end(&plan, &report.free))
     };
     let took = begun.elapsed();
-    let report = build_report(&plan, &outcomes, &forced, took);
+    let report = build_report(&plan, &outcomes, &free, &forced, took);
     if !ctx.g.json {
-        print_outcomes(&plan, &outcomes, took);
+        print_outcomes(&plan, &outcomes, &free, took);
     }
     let interrupted = crate::interrupt::hit();
     if interrupted {
         ctx.note("Interrupted: the stop that was running finished; the rest were not started.");
     }
     finish(Some(report), final_code(&outcomes, interrupted))
+}
+
+/// Per unit, the ports it or a later unit saw free: units that share a port stop one by one, so
+/// the earlier one still sees the later one's listener.
+fn free_at_the_end(plan: &StopPlan, seen: &[Vec<u16>]) -> Vec<Vec<u16>> {
+    let later = |i: usize, p: &u16| seen.iter().skip(i).any(|f| f.contains(p));
+    plan.units
+        .iter()
+        .enumerate()
+        .map(|(i, u)| u.ports.iter().copied().filter(|p| later(i, p)).collect())
+        .collect()
 }
 
 /// 130 when ctrl-c cut the run short (spec 5.2), else the outcomes' code.
@@ -516,13 +549,14 @@ fn final_code(outcomes: &[UnitOutcome], interrupted: bool) -> i32 {
     }
 }
 
-fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
+fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], free: &[Vec<u16>], took: Duration) {
     let single = plan.units.len() == 1;
-    for (u, o) in plan.units.iter().zip(outcomes) {
+    for (i, (u, o)) in plan.units.iter().zip(outcomes).enumerate() {
         let port = u.port;
+        let free = free.get(i).map_or(&[][..], Vec::as_slice);
         match o {
             UnitOutcome::Stopped if u.container.is_some() => {
-                println!("Stopped. {}", now_free(&u.ports));
+                println!("Stopped. {}", now_free(&u.ports, free));
             }
             UnitOutcome::Stopped => {
                 let n = plural(u.processes.len(), "process", "processes");
@@ -531,9 +565,14 @@ fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
                 } else {
                     String::new()
                 };
-                println!("Stopped {n}{t}. {}", now_free(&u.ports));
+                println!("Stopped {n}{t}. {}", now_free(&u.ports, free));
             }
-            UnitOutcome::AlreadyGone => println!("Port {port} was already free."),
+            UnitOutcome::AlreadyGone if free.contains(&port) => {
+                println!("Port {port} was already free.");
+            }
+            UnitOutcome::AlreadyGone => {
+                println!("It was already gone. {}", now_free(&[port], free));
+            }
             UnitOutcome::Refused(r) => {
                 eprintln!("whosgot: port {port}: refused by safety rule {}.", r.code);
                 if r.code == RefusalCode::NeedsElevation {
@@ -543,7 +582,7 @@ fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
                 }
             }
             other => {
-                if let Some(m) = message(other) {
+                if let Some(m) = message(other, u.container.is_some()) {
                     eprintln!("whosgot: port {port}: {m}");
                 }
             }
@@ -562,6 +601,33 @@ fn caller_cli(force: bool) -> whosgot_core::engine::Caller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_result_calls_only_checked_ports_free() {
+        assert_eq!(now_free(&[3000], &[3000]), "Port 3000 is free.");
+        assert_eq!(
+            now_free(&[3000, 43117], &[43117, 3000]),
+            "Ports 3000, 43117 are free."
+        );
+        assert_eq!(
+            now_free(&[3000, 43117], &[3000]),
+            "Port 3000 is free. Port 43117 still has another listener."
+        );
+        assert_eq!(
+            now_free(&[3000], &[]),
+            "Port 3000 still has another listener."
+        );
+    }
+
+    #[test]
+    fn stop_with_an_unchecked_port_says_what_ended() {
+        let said = |container| message(&UnitOutcome::Unknown, container).unwrap();
+        assert_eq!(
+            said(true),
+            "The container is gone, but the port could not be checked."
+        );
+        assert!(said(false).starts_with("The processes exited, but the port"));
+    }
 
     #[test]
     fn stop_interrupted_run_exits_130_whatever_the_outcomes() {

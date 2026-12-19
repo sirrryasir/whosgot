@@ -28,10 +28,10 @@ pub fn render_header(
     let name_style = if at_cursor {
         line
     } else {
-        t.style(Role::Accent)
+        t.style(Role::Strong)
     };
     let x = put(buf, 3, y, &g.name, name_style, right);
-    let mut count = plural(g.count, "listener", "listeners");
+    let mut count = plural(g.count, "port", "ports");
     if let Some(w) = g.worst {
         count.push_str(&format!(", {w}"));
     }

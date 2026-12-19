@@ -3,11 +3,18 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
+use crate::state::State;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Normal,
-    /// Rules and empty values only: dim text is too faint to read on many terminals.
+    /// Rules and quiet dots only: grey text is too faint to read on many terminals.
     Muted,
+    /// Names that head a block, and the answer in the panel.
+    Strong,
+    Port,
+    /// Open to other devices.
+    Network,
     Selected,
     Marked,
     Warn,
@@ -67,29 +74,34 @@ impl Theme {
         let c = |color: Color| if self.color { plain.fg(color) } else { plain };
         match role {
             Role::Normal => plain,
+            Role::Muted if self.color => plain.fg(Color::DarkGray),
             Role::Muted => plain.add_modifier(Modifier::DIM),
-            Role::Selected => plain.add_modifier(Modifier::REVERSED),
+            Role::Strong => plain.add_modifier(Modifier::BOLD),
+            Role::Port => c(Color::Blue),
+            Role::Network => c(Color::Red),
+            // Reversed: the accent is the bar, and the text takes the terminal's own background.
+            Role::Selected => c(Color::Blue).add_modifier(Modifier::BOLD.union(Modifier::REVERSED)),
             Role::Marked => plain.add_modifier(Modifier::BOLD),
             Role::Warn => c(Color::Yellow),
             Role::Alert => c(Color::Red).add_modifier(Modifier::BOLD),
             Role::Stale => c(Color::Yellow),
             Role::Ok => c(Color::Green),
             Role::New => plain.add_modifier(Modifier::BOLD),
-            Role::Gone => plain
-                .add_modifier(Modifier::DIM)
-                .add_modifier(Modifier::CROSSED_OUT),
+            Role::Gone => plain.add_modifier(Modifier::CROSSED_OUT),
             Role::Accent => c(Color::Cyan),
-            Role::Key => plain.add_modifier(Modifier::BOLD),
+            Role::Key => c(Color::Blue).add_modifier(Modifier::BOLD),
             Role::Match => c(Color::Cyan).add_modifier(Modifier::UNDERLINED),
         }
     }
 
-    pub fn orphan(&self) -> &'static str {
-        if self.ascii { "~" } else { "\u{2020}" }
-    }
-
-    pub fn restricted(&self) -> &'static str {
-        if self.ascii { "#" } else { "\u{2298}" }
+    /// Filled when there is something to see; a quiet row has another shape, not only a colour.
+    pub fn dot(&self, s: State) -> &'static str {
+        match (s == State::Quiet, self.ascii) {
+            (false, false) => "\u{25cf}",
+            (true, false) => "\u{25cb}",
+            (false, true) => "o",
+            (true, true) => ".",
+        }
     }
 
     pub fn fold(&self, open: bool) -> &'static str {
@@ -122,15 +134,8 @@ impl Theme {
         if self.ascii { '-' } else { '\u{2500}' }
     }
 
-    /// Top-left, top-right, bottom-left, bottom-right, horizontal, vertical.
-    pub fn frame(&self) -> [char; 6] {
-        if self.ascii {
-            ['+', '+', '+', '+', '-', '|']
-        } else {
-            [
-                '\u{250c}', '\u{2510}', '\u{2514}', '\u{2518}', '\u{2500}', '\u{2502}',
-            ]
-        }
+    pub fn vline(&self) -> &'static str {
+        if self.ascii { "|" } else { "\u{2502}" }
     }
 
     pub fn cursor_block(&self) -> &'static str {

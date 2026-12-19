@@ -2,28 +2,20 @@
 source: crates/whosgot-tui/tests/render_fix1.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
- > 3000       all !     …               …                  …               -        …             0
-   3001       all !     …               …                  …               -        …             0
-   3100       local     …               …                  …               1h 16m   …             1
-   3210       local     …               …                  …               1h 16m   …             0
-   3211       all !     …               …                  …               1h 16m   …             0
-   3212       local     …               …                  …               1h 16m   …             3
-   3773       local     …               …                  …               1h 16m   …             0
-   5433       local     …               …                  …               -        …             0
-   9000       all !     …               …                  …               -        …             0
-   9001       all !     …               …                  …               -        …             0
-   46363      local     …               …                  …               1h 16m   …             0
+  whosgot   11 ports   5 open to network   5 hidden
 
-
-
-
-
-
-
-
+   PROJECT                   PORT  APP                           STARTED BY       UP  NOTE
+ ● …                         3000  …                             …                 -  …
+ ●                           3001  …                             …                 -  …
+ ●                           3100  …                             …            1h 16m  …
+ ○                           3210  …                             …            1h 16m  …
+ ●                           3211  …                             …            1h 16m  …
+ ●                           3212  …                             …            1h 16m  …
+ ○                           3773  …                             …            1h 16m  …
+ ○                           5433  …                             …                 -  …
+ ●                           9000  …                             …                 -  …
+ ●                           9001  …                             …                 -  …
+ ○                          46363  …                             …            1h 16m  …
 
 
 
@@ -31,4 +23,12 @@ expression: h.text()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+ 3000
+ Reading the details...
+
+
+
+
+
+
+  / find   x stop   o open   s sort   a hidden   ? all keys

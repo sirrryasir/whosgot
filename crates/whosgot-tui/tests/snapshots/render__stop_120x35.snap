@@ -1,0 +1,39 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT        PORT  APP                 STARTED BY       UP  NOTE       │ Stop 3210?
+ ● docs-site      3100  Vite                VS Code      1h 16m             │
+                                                                            │ Next.js 16 in shop-web
+ ● shop           3000  web (container)     compose           -  network    │ Listens on 127.0.0.1:3210.
+ ●                3001  api (container)     compose           -  network    │ Started 1h 16m ago by Claude Code (session
+ ○                5433  PostgreSQL 16       compose           -             │ ended).
+ ●                9000  MinIO               compose           -  network    │
+ ●                9001  MinIO               compose           -  network    │ Ends 1 process:
+                                                                            │    47001  node node_modules/.…  holds 3210
+ ● shop-ml        3211  Uvicorn             tmux         1h 16m  network    │
+                                                                            │ Asks it to exit first. Forces it only if
+ ○ shop-web       3210  Next.js 16          Claude Code  1h 16m  orphan     │ it does not react in 5s.
+ ● @fix-cart      3212  Next.js 16          Claude Code  1h 16m             │
+                                                                            │ y stop it   esc keep it   f force at once
+ ○ (no project)   3773  t3-server           systemd      1h 16m             │
+ ○               46363  Vite                VS Code      1h 16m             │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+
+  y stop it   esc keep it   f force at once

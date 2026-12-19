@@ -81,7 +81,7 @@ fn marks_survive_resort() {
     let marked = h.app.marked();
     assert_eq!(marked.len(), 2);
     let before = h.app.visible_ids();
-    h.keys("sp");
+    h.keys("spsp");
     assert_ne!(
         before,
         h.app.visible_ids(),
@@ -163,7 +163,11 @@ fn expired_plan_is_planned_again() {
         panic!("no re-plan");
     };
     h.plan(&ids, &o);
-    assert!(h.text().contains("The target changed"), "{}", h.text());
+    assert!(
+        h.text().contains("This changed since you were asked"),
+        "{}",
+        h.text()
+    );
     assert!(matches!(h.key('y').first(), Some(Command::ExecuteStop(_))));
 }
 
@@ -177,6 +181,7 @@ fn stale_plan_outcome_reopens_the_dialog() {
     };
     let report = whosgot_core::stop::StopReport {
         units: vec![UnitOutcome::StalePlan],
+        free: Vec::new(),
         log_error: None,
     };
     let cmds = h.app.handle(Event::StopFinished(plan, report));
@@ -238,15 +243,18 @@ fn details_pane_redraws_when_the_selected_rows_cpu_changes() {
         }
     };
     busy(&mut hotter, 42.0);
-    // The table has no CPU column: with details closed there is nothing to draw.
-    h.app.take_dirty();
     h.apply(hotter.clone());
-    assert!(!h.app.take_dirty());
-    h.code(KeyCode::Enter);
     h.app.take_dirty();
     busy(&mut hotter, 43.0);
     h.apply(hotter);
     assert!(h.app.take_dirty(), "the details pane shows the new CPU");
+    // Another row's CPU is not on screen.
+    let mut other = h.snap.as_ref().clone();
+    for p in other.processes.iter_mut().filter(|p| p.key.pid != pid) {
+        p.cpu_percent = Some(77.0);
+    }
+    h.apply(other);
+    assert!(!h.app.take_dirty());
 }
 
 #[test]
@@ -259,7 +267,7 @@ fn refusal_dialog_has_no_confirm_key() {
     assert!(h.key('y').is_empty(), "a refused plan cannot be confirmed");
     assert!(h.app.dialog_open());
     let t = h.text();
-    assert!(t.contains("Cannot stop port 41055"), "{t}");
+    assert!(t.contains("Cannot stop 41055"), "{t}");
     assert!(!t.contains("y stop"), "{t}");
     h.key('n');
     assert!(!h.app.dialog_open());
@@ -277,7 +285,7 @@ fn force_key_plans_again_and_still_needs_y() {
     assert!(o.force);
     assert!(h.key('y').is_empty(), "waiting for the new plan");
     h.plan(&ids, &o);
-    assert!(h.text().contains("SIGKILL now"));
+    assert!(h.text().contains("(SIGKILL)"));
     assert!(matches!(h.key('y').first(), Some(Command::ExecuteStop(p)) if p.options.force));
 }
 
@@ -300,7 +308,7 @@ fn filter_narrows_and_escape_clears() {
     h.code(KeyCode::Enter);
     let narrowed = h.app.visible_ids();
     assert_eq!(narrowed.len(), 2, "{narrowed:?}");
-    assert!(h.text().contains("2 of 11 listeners"));
+    assert!(h.text().contains("2 of 11 ports"));
     h.code(KeyCode::Esc);
     assert_eq!(h.app.visible_ids().len(), all);
     // A filter that names hidden rows includes them.
@@ -337,7 +345,7 @@ fn live_sorts_hold_still_between_user_actions() {
 }
 
 #[test]
-fn mouse_click_selects_header_sorts_and_double_click_opens_details() {
+fn mouse_click_selects_header_sorts_and_double_click_opens_the_actions() {
     let mut h = h();
     // Row area starts at y = 3; the third row is 3100.
     h.app.handle(click(10, 5));
@@ -346,9 +354,12 @@ fn mouse_click_selects_header_sorts_and_double_click_opens_details() {
             .cursor_id()
             .is_some_and(|c| c.starts_with("tcp:3100:"))
     );
-    // Column head UP is clickable; PORT is at x = 3.
+    // A click on PORT sorts by it, the next one reverses that.
     let before = h.app.visible_ids();
-    h.app.handle(click(4, 2));
+    let t = h.text();
+    let port = t.lines().nth(2).unwrap().find("PORT").unwrap() as u16;
+    h.app.handle(click(port, 2));
+    h.app.handle(click(port, 2));
     assert_ne!(
         before,
         h.app.visible_ids(),
@@ -357,7 +368,7 @@ fn mouse_click_selects_header_sorts_and_double_click_opens_details() {
     h.tick(Duration::from_secs(1));
     h.app.handle(click(10, 5));
     h.app.handle(click(10, 5));
-    assert!(h.text().contains("Container"), "{}", h.text());
+    assert!(h.text().contains("What to do with"), "{}", h.text());
 }
 
 #[test]
@@ -376,9 +387,9 @@ fn grouped_views_fold_and_stop_a_group() {
     // Folding keeps the group header.
     h.key('h');
     let t = h.text();
-    assert!(t.contains("1 listener") || t.contains("listeners"), "{t}");
+    assert!(t.contains("5 ports, network"), "{t}");
     h.key('3');
-    assert!(h.text().contains("claude-code"));
+    assert!(h.text().contains("Claude Code"));
 }
 
 #[test]
@@ -390,9 +401,12 @@ fn view_keys_and_help_and_menus_close_with_escape() {
         assert!(!h.app.dialog_open());
         assert!(h.key('j').is_empty(), "back on the table after {k}");
     }
-    // `q` closes a popup instead of quitting.
+    // `q` closes a list instead of quitting. In the key list it is a letter like the others.
+    h.key('s');
+    assert!(h.key('q').is_empty());
     h.key('?');
     assert!(h.key('q').is_empty());
+    h.code(KeyCode::Esc);
     assert!(matches!(h.key('q').as_slice(), [Command::Quit]));
 }
 
@@ -468,10 +482,11 @@ fn a_footer_hint_runs_its_key_when_clicked() {
     let text = h.text();
     let footer = text.lines().last().unwrap().to_string();
     let at = |hint: &str| footer.find(hint).unwrap() as u16 + 1;
-    h.app.handle(click(at("? help"), 29));
-    // The help popup is open: `q` closes it instead of quitting.
-    assert!(h.key('q').is_empty(), "{footer}");
-    assert_eq!(h.app.handle(click(at("q quit"), 29)), vec![Command::Quit]);
+    h.app.handle(click(at("? all keys"), 29));
+    assert!(h.text().contains("Find a key"), "{}", h.text());
+    h.code(KeyCode::Esc);
+    let cmds = h.app.handle(click(at("x stop"), 29));
+    assert!(matches!(cmds.as_slice(), [Command::PlanStop(..)]));
 }
 
 #[test]
@@ -493,7 +508,7 @@ fn details_pane_says_what_a_stop_would_do() {
         })
         .collect();
     h.app.handle(Event::StopHints(hints));
-    h.code(KeyCode::Enter);
+    h.app.handle(Event::Resize(120, 35));
     let t = h.text();
-    assert!(t.contains("x stops its process"), "{t}");
+    assert!(t.contains("x stops the process"), "{t}");
 }

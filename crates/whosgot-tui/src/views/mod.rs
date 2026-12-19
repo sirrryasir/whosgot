@@ -1,13 +1,13 @@
 //! Drawing. Every function reads the app and writes cells; none changes state.
 
-pub mod copy_menu;
 pub mod details;
 pub mod elevate;
 pub mod empty;
 pub mod filter_bar;
 pub mod grouped;
 pub mod help;
-pub mod sort_menu;
+pub mod menu;
+pub mod panel;
 pub mod stop_dialog;
 pub mod table;
 
@@ -17,11 +17,16 @@ use ratatui::layout::Rect;
 use ratatui::style::Style;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
-use crate::app::{App, Modal};
-use crate::theme::{Role, Theme};
+use crate::app::{App, Focus, Modal};
+use crate::theme::Role;
 
 pub const MIN_WIDTH: u16 = 40;
 pub const MIN_HEIGHT: u16 = 8;
+
+/// Only a line saying so is drawn.
+pub fn too_small(w: u16, h: u16) -> bool {
+    w < MIN_WIDTH || h < MIN_HEIGHT
+}
 
 /// Display width of `s`.
 pub fn width(s: &str) -> usize {
@@ -94,61 +99,29 @@ pub fn fill(buf: &mut Buffer, r: Rect, style: Style) {
     }
 }
 
-pub fn hline(buf: &mut Buffer, y: u16, x0: u16, x1: u16, theme: Theme) {
-    let line = theme
-        .hline()
-        .to_string()
-        .repeat(x1.saturating_sub(x0) as usize);
-    put(buf, x0, y, &line, theme.style(Role::Muted), x1);
+/// The open question or menu as panel text `w` cells wide, for a panel `h` high.
+pub fn modal_content(app: &App, w: usize, h: usize) -> Option<panel::Content> {
+    Some(match &app.modal {
+        Modal::None => return None,
+        Modal::Stop(d) => stop_dialog::content(d, w, app.theme).tighten(h),
+        Modal::Menu(m, at) => menu::content(app, *m, *at, w),
+        Modal::Help { query, at } => help::content(app, query, *at, w),
+        Modal::Elevate => elevate::content(w).tighten(h),
+    })
 }
 
-/// A framed, cleared box with a title in the top edge. Returns the inside.
-pub fn boxed(buf: &mut Buffer, r: Rect, title: &str, theme: Theme) -> Rect {
-    fill(buf, r, Style::default());
-    let [tl, tr, bl, br, h, v] = theme.frame();
-    let style = Style::default();
-    let w = r.width as usize;
-    let title = fit(title, w.saturating_sub(6), theme.ellipsis());
-    let top = format!(
-        "{tl}{h} {title} {}{tr}",
-        h.to_string().repeat(w.saturating_sub(width(&title) + 5))
-    );
-    put(buf, r.x, r.y, &top, style, r.right());
-    for y in r.y + 1..r.bottom().saturating_sub(1) {
-        put(buf, r.x, y, &v.to_string(), style, r.right());
-        put(buf, r.right() - 1, y, &v.to_string(), style, r.right());
-    }
-    let bottom = format!("{bl}{}{br}", h.to_string().repeat(w.saturating_sub(2)));
-    put(buf, r.x, r.bottom() - 1, &bottom, style, r.right());
-    // Title in the accent role.
-    put(
-        buf,
-        r.x + 3,
-        r.y,
-        &title,
-        theme.style(Role::Accent),
-        r.right(),
-    );
-    Rect::new(
-        r.x + 1,
-        r.y + 1,
-        r.width.saturating_sub(2),
-        r.height.saturating_sub(2),
-    )
+/// What the panel shows now, and its height.
+pub fn panel_content(app: &App) -> Option<(panel::Content, usize)> {
+    let r = table::layout_of(app).panel?;
+    let (w, h) = (r.width as usize, r.height as usize);
+    modal_content(app, w, h)
+        .or_else(|| details::content(app, w, (r.x <= 1).then_some(r.height)))
+        .map(|c| (c, h))
 }
 
-/// Where the open popup sits, for mouse hit tests.
-pub fn modal_rect(app: &App) -> Option<Rect> {
-    let a = app.area();
-    match &app.modal {
-        Modal::None => None,
-        Modal::Stop(d) => Some(stop_dialog::size(d, a)),
-        Modal::Help(_) => Some(help::size(a)),
-        Modal::Sort => Some(sort_menu::size(a)),
-        Modal::Quick => Some(filter_bar::quick_size(a)),
-        Modal::Copy => Some(copy_menu::size(a)),
-        Modal::Elevate => Some(elevate::size(a)),
-    }
+/// How far the open question or the details can scroll on this screen.
+pub fn max_scroll(app: &App) -> usize {
+    panel_content(app).map_or(0, |(c, h)| c.max_scroll(h))
 }
 
 pub fn render(app: &App, frame: &mut Frame) {
@@ -158,7 +131,7 @@ pub fn render(app: &App, frame: &mut Frame) {
 
 pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     let t = app.theme;
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+    if too_small(area.width, area.height) {
         put(
             buf,
             area.x,
@@ -173,29 +146,59 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
         );
         return;
     }
-    let lay = table::layout(
-        (area.width, area.height),
-        app.details_open && !app.items.is_empty(),
-    );
+    let lay = table::layout_of(app);
     filter_bar::header(app, buf, area);
-    hline(buf, 1, 0, area.width, t);
     if app.items.is_empty() {
-        empty::render(app, lay.body, buf);
+        if lay.panel.is_none() {
+            empty::render(app, lay.body, buf);
+        }
     } else {
         table::render(app, &lay, buf);
-        if let Some(d) = lay.details {
-            details::render(app, d, buf);
+    }
+    if let Some(r) = lay.panel {
+        render_panel(app, r, lay.rule, buf);
+    }
+    filter_bar::footer(app, buf, area);
+}
+
+fn render_panel(app: &App, r: Rect, rule: Option<Rect>, buf: &mut Buffer) {
+    let t = app.theme;
+    let (w, h) = (r.width as usize, r.height as usize);
+    let modal = modal_content(app, w, h);
+    // The line is bright while the keys act on the panel.
+    let active = modal.is_some() || app.focus == Focus::Details;
+    let role = if active { Role::Accent } else { Role::Muted };
+    let beside = r.x > 1;
+    if let Some(l) = rule {
+        let c = if beside {
+            t.vline().to_string()
+        } else {
+            t.hline().to_string()
+        };
+        for p in l.positions() {
+            put(buf, p.x, p.y, &c, t.style(role), l.right());
         }
     }
-    hline(buf, area.height - 2, 0, area.width, t);
-    filter_bar::footer(app, buf, area);
-    match &app.modal {
-        Modal::None => {}
-        Modal::Stop(d) => stop_dialog::render(d, area, buf, t),
-        Modal::Help(scroll) => help::render(app, *scroll, area, buf),
-        Modal::Sort => sort_menu::render(app, area, buf),
-        Modal::Quick => filter_bar::render_quick(app, area, buf),
-        Modal::Copy => copy_menu::render(app, area, buf),
-        Modal::Elevate => elevate::render(app, area, buf),
+    let asked = modal.is_some();
+    let Some(c) = modal.or_else(|| details::content(app, w, (!beside).then_some(r.height))) else {
+        return;
+    };
+    let more = if matches!(app.modal, Modal::Help { .. }) {
+        // Letters are typed there.
+        "up down"
+    } else if asked || app.focus == Focus::Details {
+        "j k"
+    } else {
+        "tab, then j k"
+    };
+    c.render(r, more, buf, t);
+    // A small panel has no line to spare for the count, so it goes on the rule.
+    if let (true, Some(l)) = (c.quiet && c.max_scroll(h) > 0, rule) {
+        let s = match c.below(h) {
+            0 => " the end ".to_string(),
+            n => format!(" {n} more: {more} "),
+        };
+        let x = l.right().saturating_sub(width(&s) as u16 + 2);
+        put(buf, x, l.y, &s, t.style(Role::Accent), l.right());
     }
 }

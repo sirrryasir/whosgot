@@ -81,9 +81,9 @@ fn one_process_with_several_ports_is_one_row() {
         "{p:?}"
     );
     let t = h.text();
-    assert!(t.contains("3100 +2"), "{t}");
-    // Another row of the same process shows no +N of its own.
-    assert!(!t.contains("3210 +"), "{t}");
+    assert!(t.contains("+2 ports"), "{t}");
+    // Only that row has a count.
+    assert_eq!(t.matches(" ports").count(), 2, "{t}");
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn the_main_row_is_the_lowest_port_that_is_not_ephemeral() {
     let s = clone_as(&clone_as(&h.snap, 3100, 3101), 3100, 41234);
     h.apply(s);
     // Descending order puts the ephemeral port first, yet it stays folded into 3100.
-    h.keys("sp");
+    h.keys("spsp");
     let p = ports(&h);
     assert!(
         p.contains(&3100) && !p.contains(&41234) && !p.contains(&3101),
@@ -151,7 +151,7 @@ fn e_in_a_refusal_dialog_leads_to_the_same_question() {
     h.go_to(3773);
     h.open_stop('x');
     assert!(
-        h.text().contains("e  restart whosgot elevated"),
+        h.text().contains("e restart whosgot elevated"),
         "{}",
         h.text()
     );
@@ -309,10 +309,10 @@ fn p_probes_the_row_and_shows_the_answer_in_details() {
         }),
     ));
     assert!(h.app.status_text().is_some_and(|s| s.contains("200")));
-    h.code(KeyCode::Enter);
+    h.app.handle(Event::Resize(120, 35));
     let t = h.text();
     assert!(
-        t.contains("HTTP") && t.contains("200") && t.contains("nginx"),
+        t.contains("http ") && t.contains("200") && t.contains("nginx"),
         "{t}"
     );
     assert!(!t.contains('\u{1b}'), "server text is sanitized");
@@ -422,6 +422,7 @@ fn no_refusal_in_the_tui_mentions_a_cli_flag() {
             code: RefusalCode::NeedsElevation,
             message: "The system refused to signal next-server. Re-run with --elevate.".into(),
         })],
+        free: Vec::new(),
         log_error: None,
     };
     h.app.handle(Event::StopFinished(plan, report));
@@ -448,7 +449,7 @@ fn a_service_managed_refusal_offers_the_stop_command_to_copy() {
     h.open_stop('x');
     let t = h.text();
     assert!(
-        t.contains("y  copy:  sudo systemctl stop postgresql.service"),
+        t.contains("Use: sudo systemctl stop postgresql.service"),
         "{t}"
     );
     assert!(!t.contains("--"), "{t}");

@@ -1,0 +1,75 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "format!(\"{row}\\n{group}\")"
+---
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT        PORT  APP                 STARTED BY       UP  NOTE       │ What to do with 3210
+ ● docs-site      3100  Vite                VS Code      1h 16m             │
+                                                                            │  x      stop it (asks first)
+ ● shop           3000  web (container)     compose           -  network    │  X      force it to stop (asks first)
+ ●                3001  api (container)     compose           -  network    │  o      open http://localhost:3210
+ ○                5433  PostgreSQL 16       compose           -             │  y      copy its address, port, command...
+ ●                9000  MinIO               compose           -  network    │  space  mark it, to stop several
+ ●                9001  MinIO               compose           -  network    │
+                                                                            │ enter choose   esc close
+ ● shop-ml        3211  Uvicorn             tmux         1h 16m  network    │
+                                                                            │
+ ○ shop-web       3210  Next.js 16          Claude Code  1h 16m  orphan     │
+ ● @fix-cart      3212  Next.js 16          Claude Code  1h 16m             │
+                                                                            │
+ ○ (no project)   3773  t3-server           systemd      1h 16m             │
+ ○               46363  Vite                VS Code      1h 16m             │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+
+  enter choose   esc close
+
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT        PORT  APP                 STARTED BY       UP  NOTE       │ What to do with docs-site
+ ▾ docs-site   ~/Dev/docs-site   main                               1 port  │
+ ●                3100  Vite                VS Code      1h 16m             │  x      stop all of them (asks first)
+                                                                            │  h      fold its rows
+ ▾ shop   ~/Dev/shop   compose project, 4 containers               5 ports  │
+ ●                3000  web (container)     compose           -  network    │ enter choose   esc close
+ ●                3001  api (container)     compose           -  network    │
+ ○                5433  PostgreSQL 16       compose           -             │
+ ●                9000  MinIO               compose           -  network    │
+ ●                9001  MinIO               compose           -  network    │
+                                                                            │
+ ▾ shop-ml   ~/Dev/shop/ml   main                                   1 port  │
+ ●                3211  Uvicorn             tmux         1h 16m  network    │
+                                                                            │
+ ▾ shop-web   ~/Dev/shop/web   main, 1 worktree                    2 ports  │
+ ○                3210  Next.js 16          Claude Code  1h 16m  orphan     │
+ ● @fix-cart      3212  Next.js 16          Claude Code  1h 16m             │
+                                                                            │
+ ▾ (no project)   2 shown, 5 hidden                                2 ports  │
+ ○                3773  t3-server           systemd      1h 16m             │
+ ○               46363  Vite                VS Code      1h 16m             │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+
+  enter choose   esc close

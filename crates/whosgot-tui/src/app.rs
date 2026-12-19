@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::layout::Rect;
 use whosgot_core::filter::{self, Query};
 use whosgot_core::model::{ListenerId, Snapshot, SnapshotDelta};
 use whosgot_core::schema::{DocOptions, SnapshotDoc, sanitize};
@@ -18,9 +17,12 @@ use crate::keymap::{self, Action};
 use crate::state::{
     Cursor, EPHEMERAL_FROM, Frozen, GONE_FOR, GroupInfo, Item, NEW_FOR, RESORT_EVERY, Row, RowMap,
     SortKey, StopKind, Stopping, ViewMode, app_label, exposure_rank, group_detail, group_of,
-    plural, state_rank, worst,
+    plural, starter_name, state_rank, worst,
 };
 use crate::theme::{Role, Theme};
+use crate::views::help;
+use crate::views::menu::{self, Menu};
+use crate::views::panel::Content;
 use crate::views::stop_dialog::{self, Phase, StopDialog};
 use crate::views::table::{Hit, hit};
 
@@ -138,11 +140,13 @@ pub enum Command {
 #[derive(Debug, Clone)]
 pub enum Modal {
     None,
-    /// The key list, scrolled down this many lines.
-    Help(usize),
-    Sort,
-    Quick,
-    Copy,
+    /// The key list: what was typed to filter it, and the chosen line.
+    Help {
+        query: String,
+        at: usize,
+    },
+    /// A list to choose from, and the chosen line.
+    Menu(Menu, usize),
     Elevate,
     Stop(Box<StopDialog>),
 }
@@ -156,6 +160,17 @@ pub enum Probe {
 
 /// A stop that has had no answer this long after its grace period is not shown as running.
 const STOP_PATIENCE: Duration = Duration::from_secs(15);
+
+/// A `y` this soon after one that scrolled is the same key held down. Keyboards wait up to
+/// 660 ms before they repeat a key.
+const Y_HELD: Duration = Duration::from_millis(800);
+
+fn left_out_note(n: usize) -> String {
+    format!(
+        "Left out {} a tool started.",
+        plural(n, "listener", "listeners")
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -173,7 +188,6 @@ pub struct FilterState {
 
 #[derive(Debug, Clone, Default)]
 pub struct Host {
-    pub name: String,
     pub elevated: bool,
     /// Header label, `WSL2 (Ubuntu)`.
     pub wsl: Option<String>,
@@ -211,7 +225,6 @@ pub struct App {
     pub(crate) filter: FilterState,
     pub(crate) modal: Modal,
     pub(crate) focus: Focus,
-    pub(crate) details_open: bool,
     pub(crate) details_scroll: usize,
     pub(crate) status: Option<(String, Role, Instant)>,
     pub(crate) size: (u16, u16),
@@ -234,6 +247,12 @@ pub struct App {
     last_resort: Instant,
     last_click: Option<(Instant, usize)>,
     dirty: bool,
+    /// What the details panel last said, to redraw when that changes.
+    last_panel: Option<Content>,
+    /// A key or the mouse was used: until then the cursor stays on the first row.
+    touched: bool,
+    /// Stops that worked, for the line printed after quitting: ports and app.
+    stopped: Vec<(Vec<u16>, String)>,
     /// False after the terminal reported losing focus: nothing is drawn until it is back.
     focused: bool,
 }
@@ -258,12 +277,11 @@ impl App {
             cursor_idx: 0,
             scroll: 0,
             marks: BTreeSet::new(),
-            sort: (SortKey::Port, false),
+            sort: (SortKey::Project, false),
             folded: BTreeSet::new(),
             filter: FilterState::default(),
             modal: Modal::None,
             focus: Focus::Table,
-            details_open: false,
             details_scroll: 0,
             status: None,
             size: (100, 30),
@@ -283,6 +301,9 @@ impl App {
             last_resort: now,
             last_click: None,
             dirty: true,
+            last_panel: None,
+            touched: false,
+            stopped: Vec::new(),
             focused: true,
         }
     }
@@ -292,7 +313,32 @@ impl App {
     /// True once since the last call if anything on screen may have changed. Always false
     /// while the terminal is unfocused (spec 4.11); the changes wait for the focus to return.
     pub fn take_dirty(&mut self) -> bool {
-        self.focused && std::mem::take(&mut self.dirty)
+        let draw = self.focused && std::mem::take(&mut self.dirty);
+        if draw {
+            self.note_seen();
+        }
+        draw
+    }
+
+    fn too_small(&self) -> bool {
+        crate::views::too_small(self.size.0, self.size.1)
+    }
+
+    /// The screen is about to be drawn: remembers which lines of a stop question it shows.
+    fn note_seen(&mut self) {
+        if !matches!(self.modal, Modal::Stop(_)) || self.too_small() {
+            return;
+        }
+        let Some((c, h)) = crate::views::panel_content(self) else {
+            return;
+        };
+        let (top, end) = c.window(h);
+        if let Modal::Stop(d) = &mut self.modal {
+            if top <= d.seen {
+                d.seen = d.seen.max(end);
+            }
+            d.unread = d.seen < c.must_see;
+        }
     }
 
     /// A message on the status line, for things that failed outside the state machine.
@@ -322,7 +368,7 @@ impl App {
             .iter()
             .filter_map(|i| match i {
                 Item::Row(id) => Some(id.clone()),
-                Item::Group(_) => None,
+                Item::Group(_) | Item::Gap => None,
             })
             .collect()
     }
@@ -367,8 +413,37 @@ impl App {
                 .any(|r| r.new_until.is_some() || r.gone_at.is_some() || r.stopping.is_some())
     }
 
-    pub(crate) fn area(&self) -> Rect {
-        Rect::new(0, 0, self.size.0, self.size.1)
+    /// The flat list in project order: blocks with the project named once.
+    pub(crate) fn ledger(&self) -> bool {
+        self.view == ViewMode::Flat && self.sort.0 == SortKey::Project
+    }
+
+    /// One plain line about what was stopped, for after the screen is gone.
+    pub fn farewell(&self) -> Option<String> {
+        let each: Vec<String> = self
+            .stopped
+            .iter()
+            .map(|(ports, app)| {
+                let ports: Vec<String> = ports.iter().map(u16::to_string).collect();
+                let ports = ports.join(" and ");
+                let app = app.strip_suffix(" (container)").unwrap_or(app);
+                if app.is_empty() {
+                    ports
+                } else {
+                    format!("{ports} ({app})")
+                }
+            })
+            .collect();
+        (!each.is_empty()).then(|| format!("Stopped {}.", each.join(", ")))
+    }
+
+    /// Whether the details panel says something else than at the last call.
+    fn panel_changed(&mut self) -> bool {
+        // Wide enough that no change hides behind a cut.
+        let now = crate::views::details::content(self, 200, None);
+        let changed = now != self.last_panel;
+        self.last_panel = now;
+        changed
     }
 
     fn set_status(&mut self, msg: impl Into<String>, role: Role) {
@@ -400,7 +475,7 @@ impl App {
                 .rev()
                 .find_map(|i| match i {
                     Item::Group(g) => Some(g.key.clone()),
-                    Item::Row(_) => None,
+                    Item::Row(_) | Item::Gap => None,
                 }),
             Cursor::None => None,
         }
@@ -415,7 +490,6 @@ impl App {
         };
         let doc = SnapshotDoc::from_snapshot(&snap, &opts);
         self.host = Host {
-            name: doc.host.hostname.clone(),
             elevated: doc.host.elevated,
             wsl: doc.host.wsl.as_ref().map(|w| match &w.distro {
                 Some(d) => format!("WSL{} ({d})", w.version),
@@ -431,11 +505,6 @@ impl App {
         }
         let mut changed = first || !delta.added.is_empty() || !delta.removed.is_empty();
         changed |= !delta.changed.is_empty();
-        // The details pane shows CPU, memory and idle time, which the delta does not track.
-        let in_details = self
-            .details_open
-            .then(|| self.cursor_id().map(str::to_owned))
-            .flatten();
         let mut present = BTreeSet::new();
         for d in doc.listeners {
             let id = d.id.clone();
@@ -447,9 +516,6 @@ impl App {
             match self.rows.get_mut(&id) {
                 Some(r) => {
                     if r.gone_at.take().is_some() {
-                        changed = true;
-                    }
-                    if in_details.as_ref() == Some(&id) && r.doc != d {
                         changed = true;
                     }
                     r.doc = d;
@@ -497,6 +563,7 @@ impl App {
             changed = true;
             self.last_ups = ups;
         }
+        changed |= self.panel_changed();
         self.dirty |= changed;
         cmds
     }
@@ -598,23 +665,22 @@ impl App {
             SortKey::Port => Ordering::Equal,
             SortKey::Uptime => a.doc.uptime_secs.cmp(&b.doc.uptime_secs),
             SortKey::Project => {
+                // By repository, the main tree before its worktrees; no project comes last.
                 let k = |r: &Row| {
-                    r.doc
-                        .project
-                        .as_ref()
-                        .map(|p| low(p.display_name.clone()))
-                        .map_or((true, String::new()), |n| (false, n))
+                    let tree = r.doc.project.as_ref().and_then(|p| p.vcs.as_ref());
+                    let tree = tree.and_then(|v| v.worktree.clone());
+                    match group_of(&r.doc, ViewMode::Project) {
+                        Some((key, name)) => (false, low(name), key, tree),
+                        None => (true, String::new(), String::new(), None),
+                    }
                 };
                 k(a).cmp(&k(b))
             }
             SortKey::App => low(app_label(&a.doc)).cmp(&low(app_label(&b.doc))),
             SortKey::Origin => {
                 let k = |r: &Row| {
-                    r.doc
-                        .origin
-                        .id
-                        .clone()
-                        .unwrap_or_else(|| r.doc.origin.kind.clone())
+                    let name = starter_name(&r.doc);
+                    (name.is_none(), name.map(low))
                 };
                 k(a).cmp(&k(b))
             }
@@ -643,8 +709,15 @@ impl App {
         });
         let mut items = Vec::new();
         if self.view == ViewMode::Flat {
-            let ids = self.merge_ports(ids);
-            items.extend(ids.into_iter().map(Item::Row));
+            let mut last = None;
+            for id in self.merge_ports(ids) {
+                let block = group_of(&self.rows[&id].doc, ViewMode::Project).map(|g| g.0);
+                if self.ledger() && last.as_ref().is_some_and(|l| *l != block) {
+                    items.push(Item::Gap);
+                }
+                last = Some(block);
+                items.push(Item::Row(id));
+            }
         } else {
             let mut groups: BTreeMap<(u8, String, String), (String, Vec<&String>)> =
                 BTreeMap::new();
@@ -682,6 +755,9 @@ impl App {
                 } else {
                     group_detail(&rows, self.view, self.opts.home.as_deref())
                 };
+                if matches!(items.last(), Some(Item::Row(_))) {
+                    items.push(Item::Gap);
+                }
                 items.push(Item::Group(GroupInfo {
                     key,
                     name,
@@ -790,15 +866,42 @@ impl App {
                 .position(|i| matches!(i, Item::Group(g) if &g.key == k)),
             Cursor::None => None,
         };
+        self.close_lost_menu(pos.is_none());
+        // The first paint comes before the projects are known, and they order the list.
+        let pos = if self.staging && !self.touched {
+            Some(0)
+        } else {
+            pos
+        };
         let idx = pos.unwrap_or_else(|| self.cursor_idx.min(self.items.len().saturating_sub(1)));
         self.set_cursor_idx(idx);
     }
 
+    /// The lists about one row or group close when it goes: the cursor moves on to another.
+    fn close_lost_menu(&mut self, not_listed: bool) {
+        if !matches!(self.modal, Modal::Menu(Menu::Actions | Menu::Copy, _)) {
+            return;
+        }
+        let row = self.cursor_row().map(|r| (r.doc.port, r.is_gone()));
+        let text = match (&self.cursor, row) {
+            (_, Some((port, true))) => format!("{port} is no longer listening."),
+            _ if !not_listed => return,
+            (_, Some((port, false))) => format!("{port} is no longer in the list."),
+            (Cursor::Group(_), _) => "This group is no longer in the list.".into(),
+            _ => "This row is no longer in the list.".into(),
+        };
+        self.modal = Modal::None;
+        self.set_status(text, Role::Normal);
+    }
+
     fn set_cursor_idx(&mut self, idx: usize) {
+        // Never on a blank line: the row above it, where a row was that has gone.
+        let gap = self.items.get(idx) == Some(&Item::Gap);
+        let idx = idx.saturating_sub(usize::from(gap));
         match self.items.get(idx) {
             Some(Item::Row(id)) => self.cursor = Cursor::Row(id.clone()),
             Some(Item::Group(g)) => self.cursor = Cursor::Group(g.key.clone()),
-            None => {
+            Some(Item::Gap) | None => {
                 self.cursor = Cursor::None;
                 self.scroll = 0;
                 self.cursor_idx = 0;
@@ -820,6 +923,9 @@ impl App {
             return;
         }
         let idx = (self.cursor_idx as isize + delta).clamp(0, self.items.len() as isize - 1);
+        // A blank line lies between two rows, so one more step ends on a row.
+        let gap = self.items.get(idx as usize) == Some(&Item::Gap);
+        let idx = idx + if gap { delta.signum() } else { 0 };
         self.set_cursor_idx(idx as usize);
         self.details_scroll = 0;
     }
@@ -830,6 +936,7 @@ impl App {
         // Input means the terminal has focus, whatever the focus reports said.
         if matches!(ev, Event::Key(_) | Event::Mouse(_)) {
             self.focused = true;
+            self.touched = true;
         }
         match ev {
             Event::Key(k) => self.on_key(k),
@@ -837,6 +944,10 @@ impl App {
             Event::Resize(w, h) => {
                 self.size = (w, h);
                 self.dirty = true;
+                if let Modal::Stop(d) = &mut self.modal {
+                    // Lines wrap anew, so what was read is not known any more.
+                    (d.seen, d.unread) = (0, true);
+                }
                 self.set_cursor_idx(self.cursor_idx);
                 Vec::new()
             }
@@ -871,13 +982,8 @@ impl App {
             Event::StopFinished(plan, report) => self.on_stop_finished(&plan, &report),
             Event::StopHints(h) => {
                 let hints: BTreeMap<String, _> = h.into_iter().map(|(k, v)| (k.0, v)).collect();
-                let shown = self.cursor_id().map(str::to_owned);
-                if self.details_open
-                    && shown.is_some_and(|id| hints.get(&id) != self.stop_hints.get(&id))
-                {
-                    self.dirty = true;
-                }
                 self.stop_hints = hints;
+                self.dirty |= self.panel_changed();
                 Vec::new()
             }
             Event::EngineError(e) => {
@@ -969,6 +1075,14 @@ impl App {
         if k.code == KeyCode::Char('c') && k.modifiers.contains(KeyModifiers::CONTROL) {
             return vec![Command::Quit];
         }
+        // Nothing can be seen, so nothing is done: only the ways out work.
+        if self.too_small() && k.code != KeyCode::Esc {
+            return if k.code == KeyCode::Char('q') {
+                vec![Command::Quit]
+            } else {
+                Vec::new()
+            };
+        }
         if k.code == KeyCode::Char('z') && k.modifiers.contains(KeyModifiers::CONTROL) {
             return vec![Command::Suspend];
         }
@@ -988,19 +1102,18 @@ impl App {
 
     fn on_action(&mut self, a: Action) -> Vec<Command> {
         let half = (crate::views::table::rows_height(self) / 2).max(1) as isize;
-        let in_details = self.focus == Focus::Details && self.details_open;
+        let in_details = self.focus == Focus::Details;
         match a {
-            Action::Down if in_details => self.details_scroll += 1,
-            Action::Up if in_details => self.details_scroll = self.details_scroll.saturating_sub(1),
+            Action::Down if in_details => self.scroll_details(1),
+            Action::Up if in_details => self.scroll_details(-1),
             Action::Down => self.move_cursor(1),
             Action::Up => self.move_cursor(-1),
             Action::First if in_details => self.details_scroll = 0,
-            Action::First => self.set_cursor_idx(0),
-            Action::Last => self.set_cursor_idx(self.items.len().saturating_sub(1)),
-            Action::HalfDown if in_details => self.details_scroll += half as usize,
-            Action::HalfUp if in_details => {
-                self.details_scroll = self.details_scroll.saturating_sub(half as usize);
-            }
+            Action::Last if in_details => self.scroll_details(isize::MAX),
+            Action::First => self.move_cursor(-(self.items.len() as isize)),
+            Action::Last => self.move_cursor(self.items.len() as isize),
+            Action::HalfDown if in_details => self.scroll_details(half),
+            Action::HalfUp if in_details => self.scroll_details(-half),
             Action::HalfDown => self.move_cursor(half),
             Action::HalfUp => self.move_cursor(-half),
             Action::Fold => self.fold(true),
@@ -1012,7 +1125,7 @@ impl App {
                     .iter()
                     .filter_map(|i| match i {
                         Item::Group(g) => Some(g.key.clone()),
-                        Item::Row(_) => None,
+                        Item::Row(_) | Item::Gap => None,
                     })
                     .collect();
                 for k in keys {
@@ -1025,19 +1138,15 @@ impl App {
                 self.rebuild();
             }
             Action::SwitchFocus => {
-                if self.details_open {
-                    self.focus = match self.focus {
-                        Focus::Table => Focus::Details,
-                        Focus::Details => Focus::Table,
-                    };
-                }
-            }
-            Action::Enter => {
-                self.details_open = !self.details_open;
-                self.focus = Focus::Table;
                 self.details_scroll = 0;
-                self.set_cursor_idx(self.cursor_idx);
+                self.focus = match self.focus {
+                    Focus::Table if crate::views::table::layout_of(self).panel.is_some() => {
+                        Focus::Details
+                    }
+                    _ => Focus::Table,
+                };
             }
+            Action::Enter => self.open_menu(Menu::Actions),
             Action::Mark => {
                 if let Cursor::Row(id) = self.cursor.clone() {
                     if self.rows.get(&id).is_some_and(|r| !r.is_gone()) && !self.marks.remove(&id) {
@@ -1049,17 +1158,15 @@ impl App {
             Action::MarkAll => {
                 let mut live = self.visible_ids();
                 live.retain(|id| self.rows.get(id).is_some_and(|r| !r.is_gone()));
-                let before = live.len();
-                if let (Some(s), false) = (&self.snap, self.show_all) {
-                    live.retain(|id| !s.listeners.iter().any(|l| l.skip_in_bulk && l.id.0 == *id));
-                }
-                let left_out = before - live.len();
+                let left_out = self.leave_out_tools(&mut live);
                 if left_out > 0 {
-                    let m = format!(
-                        "Left out {} a tool started. space marks one; a, then *, marks all.",
-                        plural(left_out, "listener", "listeners")
+                    self.set_status(
+                        format!(
+                            "{} space marks one; a, then *, marks all.",
+                            left_out_note(left_out)
+                        ),
+                        Role::Normal,
                     );
-                    self.set_status(m, Role::Normal);
                 }
                 if live.iter().all(|id| self.marks.contains(id)) {
                     self.marks.clear();
@@ -1072,7 +1179,7 @@ impl App {
             Action::Open => return self.open(),
             Action::Copy => {
                 if self.cursor_row().is_some() {
-                    self.modal = Modal::Copy;
+                    self.open_menu(Menu::Copy);
                 }
             }
             Action::Probe => return self.probe(),
@@ -1086,9 +1193,9 @@ impl App {
                 ViewMode::Project => ViewMode::Origin,
                 ViewMode::Origin => ViewMode::Flat,
             }),
-            Action::SortMenu => self.modal = Modal::Sort,
+            Action::SortMenu => self.open_menu(Menu::Sort),
             Action::Filter => self.filter.editing = true,
-            Action::QuickFilter => self.modal = Modal::Quick,
+            Action::QuickFilter => self.open_menu(Menu::Quick),
             Action::ShowAll => {
                 self.show_all = !self.show_all;
                 self.recompute();
@@ -1104,16 +1211,19 @@ impl App {
                 self.mouse = !self.mouse;
                 return vec![Command::Mouse(self.mouse)];
             }
-            Action::Help => self.modal = Modal::Help(0),
+            Action::Help => {
+                self.modal = Modal::Help {
+                    query: String::new(),
+                    at: 0,
+                }
+            }
             Action::Escape => {
                 if self.focus == Focus::Details {
                     self.focus = Focus::Table;
                 } else if !self.filter.text.is_empty() {
                     self.set_filter("");
-                } else if !self.marks.is_empty() {
+                } else {
                     self.marks.clear();
-                } else if self.details_open {
-                    self.details_open = false;
                 }
             }
             Action::Quit => return vec![Command::Quit],
@@ -1285,85 +1395,138 @@ impl App {
 
     // ------------------------------------------------------------ menus
 
-    fn scroll_help(&mut self, delta: isize) {
-        let max = crate::views::help::max_scroll(self.area());
-        if let Modal::Help(at) = &mut self.modal {
-            // A resize can leave it past the end.
-            *at = (*at).min(max).saturating_add_signed(delta).min(max);
+    fn scroll_details(&mut self, delta: isize) {
+        let max = crate::views::max_scroll(self);
+        self.details_scroll = self
+            .details_scroll
+            .min(max)
+            .saturating_add_signed(delta)
+            .min(max);
+    }
+
+    fn open_menu(&mut self, m: Menu) {
+        if !menu::entries(self, m).is_empty() {
+            self.modal = Modal::Menu(m, 0);
         }
     }
 
+    /// Moves the chosen line of an open list, or scrolls the stop question.
+    fn step_modal(&mut self, delta: isize) {
+        let max = crate::views::max_scroll(self);
+        let lines = match &self.modal {
+            Modal::Menu(m, _) => menu::entries(self, *m).len(),
+            Modal::Help { query, .. } => help::entries(self, query).len(),
+            _ => 0,
+        };
+        let (at, last) = match &mut self.modal {
+            Modal::Menu(_, at) | Modal::Help { at, .. } => (at, lines.saturating_sub(1)),
+            Modal::Stop(d) => (&mut d.scroll, max),
+            Modal::None | Modal::Elevate => return,
+        };
+        // A resize or a filter can leave it past the end.
+        *at = (*at).min(last).saturating_add_signed(delta).min(last);
+    }
+
+    /// Arrows and pages work in every list, also where letters are typed.
+    fn step_of(&self, k: KeyEvent) -> Option<isize> {
+        Some(match k.code {
+            KeyCode::Down => 1,
+            KeyCode::Up => -1,
+            KeyCode::PageDown => 10,
+            KeyCode::PageUp => -10,
+            KeyCode::Home => -(i16::MAX as isize),
+            KeyCode::End => i16::MAX as isize,
+            _ => return None,
+        })
+    }
+
     fn on_menu_key(&mut self, k: KeyEvent) -> Vec<Command> {
-        if matches!(self.modal, Modal::Help(_)) {
-            let half = (self.size.1 / 2) as isize;
-            let delta = match keymap::action(k) {
-                Some(Action::Down) => 1,
-                Some(Action::Up) => -1,
-                Some(Action::HalfDown) => half,
-                Some(Action::HalfUp) => -half,
-                Some(Action::First) => isize::MIN,
-                Some(Action::Last) => isize::MAX,
-                _ => 0,
-            };
-            if delta != 0 {
-                self.scroll_help(delta);
-                return Vec::new();
-            }
+        if let Some(d) = self.step_of(k) {
+            self.step_modal(d);
+            return Vec::new();
         }
-        let KeyCode::Char(c) = k.code else {
-            if k.code == KeyCode::Esc || k.code == KeyCode::Enter {
-                self.modal = Modal::None;
+        if k.code == KeyCode::Esc {
+            self.modal = Modal::None;
+            return Vec::new();
+        }
+        match std::mem::replace(&mut self.modal, Modal::None) {
+            Modal::Help { query, at } => self.on_help_key(k, query, at),
+            Modal::Menu(m, at) => self.on_choice(m, at, k),
+            Modal::Elevate => {
+                match k.code {
+                    KeyCode::Char('y') => return vec![Command::Elevate],
+                    KeyCode::Char('n' | 'q') | KeyCode::Enter => {}
+                    _ => self.modal = Modal::Elevate,
+                }
+                Vec::new()
+            }
+            Modal::None | Modal::Stop(_) => Vec::new(),
+        }
+    }
+
+    fn on_help_key(&mut self, k: KeyEvent, mut query: String, mut at: usize) -> Vec<Command> {
+        match k.code {
+            KeyCode::Enter => {
+                let list = help::entries(self, &query);
+                let chosen = list.get(at.min(list.len().saturating_sub(1)));
+                if let Some(key) = chosen.and_then(|e| e.run) {
+                    return self.on_key(key);
+                }
+            }
+            KeyCode::Char('?') if query.is_empty() => return Vec::new(),
+            KeyCode::Char('u') if k.modifiers.contains(KeyModifiers::CONTROL) => query.clear(),
+            KeyCode::Char(c) if !k.modifiers.contains(KeyModifiers::CONTROL) => {
+                query.push(c);
+                at = 0;
+            }
+            KeyCode::Backspace => {
+                query.pop();
+                at = 0;
+            }
+            _ => {}
+        }
+        self.modal = Modal::Help { query, at };
+        Vec::new()
+    }
+
+    /// A letter of the list, or enter on the chosen line.
+    fn on_choice(&mut self, m: Menu, at: usize, k: KeyEvent) -> Vec<Command> {
+        let list = menu::entries(self, m);
+        let c = match k.code {
+            KeyCode::Enter => list.get(at.min(list.len().saturating_sub(1))).map(|e| e.0),
+            KeyCode::Char(c) => list.iter().map(|e| e.0).find(|e| *e == c),
+            _ => None,
+        };
+        let Some(c) = c else {
+            match k.code {
+                KeyCode::Char('q') => {}
+                KeyCode::Char(j @ ('j' | 'k')) => {
+                    self.modal = Modal::Menu(m, at);
+                    self.step_modal(if j == 'j' { 1 } else { -1 });
+                }
+                _ => self.modal = Modal::Menu(m, at),
             }
             return Vec::new();
         };
-        let modal = std::mem::replace(&mut self.modal, Modal::None);
-        match modal {
-            Modal::Help(at) => {
-                if !matches!(c, '?' | 'q') {
-                    self.modal = Modal::Help(at);
+        match m {
+            Menu::Actions => {
+                let key = KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
+                return self.on_key(key);
+            }
+            Menu::Sort => {
+                if let Some(key) = menu::sort_key(c) {
+                    self.sort_by(key);
                 }
             }
-            Modal::Sort => {
-                let key = match c {
-                    'p' => Some(SortKey::Port),
-                    'u' => Some(SortKey::Uptime),
-                    'n' => Some(SortKey::Project),
-                    'a' => Some(SortKey::App),
-                    'o' => Some(SortKey::Origin),
-                    'c' => Some(SortKey::Conn),
-                    't' => Some(SortKey::State),
-                    'e' => Some(SortKey::Exposure),
-                    _ => None,
-                };
-                match key {
-                    Some(key) => self.sort_by(key),
-                    None if c == 'q' => {}
-                    None => self.modal = Modal::Sort,
-                }
-            }
-            Modal::Quick => {
-                let q = match c {
-                    's' => Some("is:stale"),
-                    'e' => Some("is:exposed"),
-                    'o' => Some("is:orphaned"),
-                    'c' => Some("is:container"),
-                    'm' => Some("is:mine"),
-                    '0' => Some(""),
-                    _ => None,
-                };
-                match q {
-                    Some(q) => self.set_filter(q),
-                    None if c == 'q' => {}
-                    None => self.modal = Modal::Quick,
-                }
-            }
-            Modal::Copy => return self.copy(c),
-            Modal::Elevate => match c {
-                'y' => return vec![Command::Elevate],
-                'n' | 'q' => {}
-                _ => self.modal = Modal::Elevate,
-            },
-            Modal::None | Modal::Stop(_) => {}
+            Menu::Quick => self.set_filter(match c {
+                's' => "is:stale",
+                'e' => "is:exposed",
+                'o' => "is:orphaned",
+                'c' => "is:container",
+                'm' => "is:mine",
+                _ => "",
+            }),
+            Menu::Copy => return self.copy(c),
         }
         Vec::new()
     }
@@ -1414,35 +1577,63 @@ impl App {
 
     // ------------------------------------------------------------ stop
 
-    fn stop_targets(&self) -> Vec<ListenerId> {
+    /// Takes the rows an editor or agent started for itself out of a bulk action, unless all
+    /// rows are shown. Returns how many went.
+    fn leave_out_tools(&self, ids: &mut Vec<String>) -> usize {
+        let before = ids.len();
+        if let (Some(s), false) = (&self.snap, self.show_all) {
+            ids.retain(|id| !s.listeners.iter().any(|l| l.skip_in_bulk && l.id.0 == *id));
+        }
+        before - ids.len()
+    }
+
+    /// The marked rows a stop takes: the ones on screen that still listen.
+    pub(crate) fn marks_shown(&self) -> Vec<String> {
+        let mut ids = self.visible_ids();
+        ids.retain(|id| self.marks.contains(id) && !self.rows[id].is_gone());
+        ids
+    }
+
+    /// How many marked rows still listen, also behind a filter or a fold.
+    pub(crate) fn marks_live(&self) -> usize {
+        let live = |id: &&String| self.rows.get(*id).is_some_and(|r| !r.is_gone());
+        self.marks.iter().filter(live).count()
+    }
+
+    /// What `x` acts on, and how many rows of a group were left out (`leave_out_tools`).
+    fn stop_targets(&self) -> (Vec<String>, usize) {
         let live = |id: &String| self.rows.get(id).is_some_and(|r| !r.is_gone());
-        let marked: Vec<ListenerId> = self
-            .visible_ids()
-            .into_iter()
-            .filter(|id| self.marks.contains(id) && live(id))
-            .map(ListenerId)
-            .collect();
+        let marked = self.marks_shown();
         if !marked.is_empty() {
-            return marked;
+            return (marked, 0);
         }
         match &self.cursor {
-            Cursor::Row(id) if live(id) => vec![ListenerId(id.clone())],
-            Cursor::Group(_) => self.cursor_group().map_or_else(Vec::new, |g| {
-                g.ids
-                    .iter()
-                    .filter(|i| live(i))
-                    .cloned()
-                    .map(ListenerId)
-                    .collect()
-            }),
-            _ => Vec::new(),
+            Cursor::Row(id) if live(id) => (vec![id.clone()], 0),
+            Cursor::Group(_) => {
+                let mut ids = self.cursor_group().map_or_else(Vec::new, |g| g.ids.clone());
+                ids.retain(live);
+                let left_out = self.leave_out_tools(&mut ids);
+                (ids, left_out)
+            }
+            _ => (Vec::new(), 0),
         }
     }
 
     fn start_stop(&mut self, force: bool) -> Vec<Command> {
-        let targets = self.stop_targets();
+        let (ids, left_out) = self.stop_targets();
+        let targets: Vec<ListenerId> = ids.into_iter().map(ListenerId).collect();
+        if left_out > 0 {
+            let how = if targets.is_empty() {
+                "Nothing else is here; a, then x, stops all."
+            } else {
+                "a, then x, stops all."
+            };
+            self.set_status(format!("{} {how}", left_out_note(left_out)), Role::Normal);
+        }
         if targets.is_empty() {
-            self.set_status("Nothing to stop here.", Role::Normal);
+            if left_out == 0 {
+                self.set_status("Nothing to stop here.", Role::Normal);
+            }
             return Vec::new();
         }
         let opts = StopOptions {
@@ -1470,11 +1661,13 @@ impl App {
         }
         if plan.units.is_empty() {
             d.lines = vec![stop_dialog::DLine {
-                text: "Nothing to stop. The listener is gone.".into(),
+                text: "Nothing listens on this port any more.".into(),
                 role: Role::Normal,
                 right: None,
+                names: false,
             }];
-            d.keys = "n  close".into();
+            d.title = "Nothing to stop".into();
+            d.keys = vec![("esc", "close".into())];
             d.all_refused = true;
             d.phase = Phase::Ready;
             self.dirty = true;
@@ -1500,13 +1693,20 @@ impl App {
         d.plan = Some(plan);
         d.phase = Phase::Ready;
         d.scroll = 0;
+        (d.seen, d.unread) = (0, true);
         self.dirty = true;
     }
 
+    /// Lines of the open question on screen.
+    fn page(&self) -> isize {
+        let lines = crate::views::panel_content(self).map_or(1, |(c, h)| {
+            let (top, end) = c.window(h);
+            end - top
+        });
+        lines.max(1) as isize
+    }
+
     fn on_stop_key(&mut self, k: KeyEvent) -> Vec<Command> {
-        let Modal::Stop(d) = &mut self.modal else {
-            return Vec::new();
-        };
         let close = matches!(
             k.code,
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('n' | 'q')
@@ -1515,14 +1715,25 @@ impl App {
             self.modal = Modal::None;
             return Vec::new();
         }
-        match k.code {
-            KeyCode::Char('j') | KeyCode::Down => d.scroll += 1,
-            KeyCode::Char('k') | KeyCode::Up => d.scroll = d.scroll.saturating_sub(1),
-            _ => {}
+        let step = match k.code {
+            KeyCode::Char('j') => Some(1),
+            KeyCode::Char('k') => Some(-1),
+            // By what is on screen, so that no line is jumped over.
+            KeyCode::PageDown => Some(self.page()),
+            KeyCode::PageUp => Some(-self.page()),
+            _ => self.step_of(k),
+        };
+        if let Some(step) = step {
+            self.step_modal(step);
+            return Vec::new();
         }
+        let Modal::Stop(d) = &mut self.modal else {
+            return Vec::new();
+        };
         if d.phase != Phase::Ready {
             return Vec::new();
         }
+        let now = self.now;
         let seq = self.plan_seq + 1;
         let replan = |d: &mut StopDialog| {
             d.phase = Phase::Planning;
@@ -1543,6 +1754,16 @@ impl App {
                 };
                 self.set_status("Copied the command.", Role::Ok);
                 vec![Command::Copy(cmd)]
+            }
+            KeyCode::Char('y') if d.y_at.is_some_and(|t| now.duration_since(t) < Y_HELD) => {
+                d.y_at = Some(now);
+                Vec::new()
+            }
+            // Nothing is confirmed unseen: `y` goes to the first line that was not on screen.
+            KeyCode::Char('y') if d.must_read() => {
+                d.scroll = d.seen;
+                d.y_at = Some(now);
+                Vec::new()
             }
             KeyCode::Char('y') if !d.all_refused => {
                 let Some(plan) = d.plan.take() else {
@@ -1607,15 +1828,24 @@ impl App {
                     },
                 )
         };
+        let mut done = Vec::new();
         let mut stale = Vec::new();
         let mut bad = Vec::new();
-        let mut ok = BTreeSet::new();
-        for (u, o) in plan.units.iter().zip(&report.units) {
+        let mut free = BTreeSet::new();
+        let mut kept = BTreeSet::new();
+        for (i, (u, o)) in plan.units.iter().zip(&report.units).enumerate() {
             let p = u.port;
             match o {
-                UnitOutcome::Stopped => ok.extend(&u.ports),
-                UnitOutcome::AlreadyGone => {
-                    ok.insert(p);
+                UnitOutcome::Stopped | UnitOutcome::AlreadyGone => {
+                    free.extend(report.free.get(i).into_iter().flatten());
+                    kept.extend(&u.ports);
+                    if *o == UnitOutcome::Stopped {
+                        let row = self.rows.get(&u.target.0);
+                        done.push((
+                            u.ports.clone(),
+                            row.map_or_else(String::new, |r| app_label(&r.doc)),
+                        ));
+                    }
                 }
                 UnitOutcome::StalePlan => stale.push(u.target.clone()),
                 UnitOutcome::Refused(r) => {
@@ -1636,24 +1866,41 @@ impl App {
                         .map_or(String::new(), |k| format!(" respawned by {}", name(k)))
                 )),
                 UnitOutcome::Failed(e) => bad.push(format!("Port {p}: could not stop: {e}")),
-                UnitOutcome::Unknown => bad.push(format!(
-                    "Port {p}: the processes exited, but the port could not be checked"
-                )),
+                UnitOutcome::Unknown => {
+                    let what = if u.container.is_some() {
+                        "The container is gone"
+                    } else {
+                        "The processes exited"
+                    };
+                    bad.push(format!(
+                        "Port {p}: {what}, but the port could not be checked."
+                    ));
+                }
             }
         }
+        self.stopped.extend(done);
         if let Some(e) = &report.log_error {
             bad.push(format!("Actions log: {e}"));
         }
         if !bad.is_empty() {
             self.set_status(bad.join("; "), Role::Alert);
-        } else if !ok.is_empty() {
-            let free = if ok.len() == 1 {
-                "The port is free."
-            } else {
-                "The ports are free."
+        } else if !kept.is_empty() {
+            // A later unit may have freed a port an earlier one could not.
+            kept.retain(|p| !free.contains(p));
+            let list = |v: &BTreeSet<u16>| {
+                let v: Vec<String> = v.iter().map(u16::to_string).collect();
+                v.join(", ")
             };
-            let ports: Vec<String> = ok.iter().map(u16::to_string).collect();
-            self.set_status(format!("Stopped {}. {free}", ports.join(", ")), Role::Ok);
+            let mut m = match free.len() {
+                0 => "Stopped.".to_string(),
+                1 => format!("Stopped {}. The port is free.", list(&free)),
+                _ => format!("Stopped {}. The ports are free.", list(&free)),
+            };
+            if !kept.is_empty() {
+                let has = if kept.len() == 1 { "has" } else { "have" };
+                m.push_str(&format!(" {} still {has} another listener.", list(&kept)));
+            }
+            self.set_status(m, Role::Ok);
         }
         self.dirty = true;
         if stale.is_empty() {
@@ -1671,37 +1918,41 @@ impl App {
     // ------------------------------------------------------------ mouse
 
     fn on_mouse(&mut self, m: MouseEvent) -> Vec<Command> {
+        if self.too_small() {
+            return Vec::new();
+        }
         match m.kind {
             MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                let d = if m.kind == MouseEventKind::ScrollDown {
+                let d: isize = if m.kind == MouseEventKind::ScrollDown {
                     3
                 } else {
                     -3
                 };
                 if !matches!(self.modal, Modal::None) {
-                    self.scroll_help(d);
-                    self.dirty = true;
-                    return Vec::new();
-                }
-                if matches!(hit(self, m.column, m.row), Hit::Details) {
-                    self.details_scroll = (self.details_scroll as isize + d).max(0) as usize;
+                    self.step_modal(d.signum());
+                } else if matches!(hit(self, m.column, m.row), Hit::Panel) {
+                    // The panel shows its scroll only while it has the keys.
+                    self.focus = Focus::Details;
+                    self.scroll_details(d);
                 } else {
+                    self.focus = Focus::Table;
                     self.move_cursor(d);
                 }
                 self.dirty = true;
             }
             MouseEventKind::Down(MouseButton::Left) => {
-                self.dirty = true;
-                if !matches!(self.modal, Modal::None) {
-                    let inside = crate::views::modal_rect(self).is_some_and(|r| {
-                        r.contains(ratatui::layout::Position::new(m.column, m.row))
-                    });
-                    if !inside {
-                        self.modal = Modal::None;
-                    }
+                // The mouse never answers a question: its keys can appear right under a pointer
+                // that is still clicking.
+                if matches!(self.modal, Modal::Stop(_) | Modal::Elevate) {
                     return Vec::new();
                 }
-                match hit(self, m.column, m.row) {
+                self.dirty = true;
+                let hit = hit(self, m.column, m.row);
+                if !matches!(self.modal, Modal::None) && !matches!(hit, Hit::Panel | Hit::Footer) {
+                    self.modal = Modal::None;
+                    return Vec::new();
+                }
+                match hit {
                     Hit::Head(key) => self.sort_by(key),
                     Hit::Item(i) => {
                         let double = self.last_click.is_some_and(|(t, j)| {
@@ -1717,7 +1968,7 @@ impl App {
                                 self.rebuild();
                             }
                         } else if double {
-                            self.details_open = !self.details_open;
+                            self.open_menu(Menu::Actions);
                         }
                     }
                     Hit::Footer => {
@@ -1726,7 +1977,7 @@ impl App {
                             return self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
                         }
                     }
-                    Hit::Details | Hit::None => {}
+                    Hit::Panel | Hit::None => {}
                 }
             }
             _ => {}

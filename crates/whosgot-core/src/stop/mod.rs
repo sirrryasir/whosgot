@@ -146,8 +146,8 @@ pub struct StopUnit {
     pub refusal: Option<Refusal>,
     pub protocol: Protocol,
     pub port: u16,
-    /// Every port nobody holds once this unit is stopped: `port` first, then the others of the
-    /// same processes or container.
+    /// `port` first, then the other ports nobody holds once this unit is stopped. `port` itself
+    /// may keep a listener on another address or protocol: see `StopReport::free`.
     pub ports: Vec<u16>,
     /// The listener's addresses at plan time. Verification only looks at sockets on these
     /// (an IPv4 socket is not the `::1` one). Empty: any socket on the port.
@@ -254,6 +254,9 @@ impl UnitOutcome {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StopReport {
     pub units: Vec<UnitOutcome>,
+    /// Per unit, its `ports` that had no listener at all in the last look after the stop.
+    /// Empty when the stop did not work.
+    pub free: Vec<Vec<u16>>,
     /// The actions log could not be written.
     pub log_error: Option<String>,
 }

@@ -1,0 +1,16 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+  whosgot   11 ports   5 open to network
+
+ Stop 3210?
+ Next.js 16 in shop-web
+ Listens on 127.0.0.1:3210.
+ Started 1h 16m ago by Claude Code (session
+ ended).
+ Ends 1 process:
+ 3 more lines: j k
+ y read on   esc keep it   f force at once
+
+  y read on   esc keep it   f force at once

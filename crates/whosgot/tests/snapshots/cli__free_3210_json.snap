@@ -59,6 +59,9 @@ expression: v
     "units": [
       {
         "forced": false,
+        "free_ports": [
+          3210
+        ],
         "message": null,
         "port_free": true,
         "ports": [

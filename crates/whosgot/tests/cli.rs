@@ -564,6 +564,10 @@ fn free_process_json_stop_doc() {
     assert_eq!(v["report"]["ok"], true);
     assert_eq!(v["report"]["units"][0]["result"], "stopped");
     assert_eq!(v["report"]["units"][0]["port_free"], true);
+    assert_eq!(
+        v["report"]["units"][0]["free_ports"],
+        serde_json::json!([3210])
+    );
     stop_redactions().bind(|| insta::assert_json_snapshot!("free_3210_json", v));
     // The stop is in the action log.
     let log = env.run(&["log"]);
@@ -590,6 +594,45 @@ fn free_container_goes_through_the_engine() {
     let h = run(&["free", "5433", "--yes"]);
     assert_eq!(h.code, 0, "{}", h.stderr);
     insta::assert_snapshot!("free_5433_human", clean(&h.stdout));
+}
+
+#[test]
+fn stop_two_listeners_of_one_port_says_it_is_free_for_both() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("two.toml");
+    let mut text = String::from(
+        "[[snapshot]]\nat = \"2026-12-08T13:00:00Z\"\n\
+         [snapshot.host]\nhostname = \"laptop\"\nos = \"linux\"\nuid = 1000\n",
+    );
+    for (pid, local) in [(8100, "127.0.0.1:3000"), (8200, "[::1]:3000")] {
+        text.push_str(&format!(
+            "[[snapshot.socket]]\nprotocol = \"tcp\"\nlocal = \"{local}\"\nstate = \"listen\"\n\
+             uid = 1000\nholders = [{pid}]\n\
+             [[snapshot.process]]\npid = {pid}\nppid = 1\nstart_raw = {pid}\n\
+             started_at = \"2026-12-06T09:00:00Z\"\nname = \"node\"\n\
+             cmdline = [\"node\", \"server{pid}.js\"]\nuid = 1000\n"
+        ));
+    }
+    std::fs::write(&file, text).unwrap();
+    let o = Env::with(file.clone()).run(&["stop", "3000", "--yes", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    let v = o.json();
+    let units = v["report"]["units"].as_array().unwrap();
+    assert_eq!(units.len(), 2, "{v}");
+    for u in units {
+        assert_eq!(u["result"], "stopped");
+        assert_eq!(u["port_free"], true, "{v}");
+        assert_eq!(u["free_ports"], serde_json::json!([3000]));
+    }
+    let o = Env::with(file).run(&["stop", "3000", "--yes"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(!o.stdout.contains("another listener"), "{}", o.stdout);
+    assert_eq!(
+        o.stdout.matches("Port 3000 is free.").count(),
+        2,
+        "{}",
+        o.stdout
+    );
 }
 
 #[test]

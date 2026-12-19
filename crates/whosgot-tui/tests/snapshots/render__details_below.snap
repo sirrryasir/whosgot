@@ -2,33 +2,33 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
-   3000       all !     shop            web (container)    compose         -                      0
-   3001       all !     shop            api (container)    compose         -                      0
-   3100       local     docs-site       Vite               vscode          1h 16m   active        1
-   3210       local     shop-web        Next.js 16         claude-code †   1h 16m                 0
-   3211       all !     shop-ml         Uvicorn            tmux            1h 16m                 0
- > 3212       local     shop-web@fix-…  Next.js 16         claude-code     1h 16m   active        3
-   3773       local     -               t3-server          systemd         1h 16m                 0
-   5433       local     shop            PostgreSQL 16 (c…  compose         -                      0
-   9000       all !     shop            MinIO (container)  compose         -                      0
-   9001       all !     shop            MinIO (container)  compose         -                      0
-   46363      local     -               Vite               vscode          1h 16m                 0
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT                   PORT  APP                           STARTED BY       UP  NOTE
+ ● docs-site                 3100  Vite                          VS Code      1h 16m
+
+ ● shop                      3000  web (container)               compose           -  network
+ ●                           3001  api (container)               compose           -  network
+ ○                           5433  PostgreSQL 16                 compose           -
+ ●                           9000  MinIO                         compose           -  network
+ ●                           9001  MinIO                         compose           -  network
+
+ ● shop-ml                   3211  Uvicorn                       tmux         1h 16m  network
+
+ ○ shop-web                  3210  Next.js 16                    Claude Code  1h 16m  orphan
+ ● @fix-cart                 3212  Next.js 16                    Claude Code  1h 16m
+
+ ○ (no project)              3773  t3-server                     systemd      1h 16m
+ ○                          46363  Vite                          VS Code      1h 16m
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
- 3212/tcp   Next.js 16   shop-web@fix-cart                                                   active
- URL        http://localhost:3212
- Bind       127.0.0.1:3212   loopback only
- Process    48811 next-server   user dev   up 1h 16m
- Command    node node_modules/.bin/next dev -p 3212
- Tree       claude 48102 › zsh 48760 › npm 48790 › node 48801 › next-server 48811
- Project    ~/Dev/shop/.worktrees/fix-cart/web   branch fix/cart-total   worktree of ~/Dev/shop/web
- Framework  Next.js 16.0.3   from: title: next-server, argv: next dev
- Origin     Claude Code, session alive   from: claude (pid 48102), CLAUDECODE   high
- Activity   3 connections
+─────────────────────────────────────────────────────────────────────────── 4 more: tab, then j k ──
+ 3212  Next.js 16
+ shop-web@fix-cart, branch fix/cart-total
+ ● In use. 3 connections open.
+ open     http://localhost:3212
+ reach    this machine only, 127.0.0.1
+ by       Claude Code, 1h 16m ago
+ process  next-server 48811
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+  / find   x stop   o open   s sort   a hidden   ? all keys

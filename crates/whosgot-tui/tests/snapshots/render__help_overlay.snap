@@ -2,33 +2,33 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
-───┌─ Keys ─────────────────────────────────────────────────────────────────────────────────────┐───
-   │                                                                                            │NN
- > │  Move                                        Act on the row                                │ 0
-   │    j k             down, up                    enter           details pane                │ 0
-   │    g G             first, last                 x               stop (asks first)           │ 1
-   │    ctrl-d ctrl-u   half page                   X               stop, force preselected     │ 0
-   │    h l             fold, unfold group          o               open in browser             │ 0
-   │    tab             table or details            y               copy menu                   │ 3
-   │                                                p               check HTTP once             │ 0
-   │  View                                          space           mark; x acts on marked      │ 0
-   │    1 2 3           flat, project, origin       *               mark all, again to clear    │ 0
-   │    v               next view                                                               │ 0
-   │    a               show hidden rows          Other                                         │ 0
-   │    s               sort                        R               refresh now                 │
-   │    /               filter                      P               pause or resume refresh     │
-   │    f               quick filters               e               restart elevated            │
-   │    esc             clear filter, close         m               mouse on or off             │
-   │                                                ? q             help, quit                  │
-   │  Markers                                                                                   │
-   │    !               open to the network       Mouse                                         │
-   │    †               starter is gone (orphaned)  click           select; a heading sorts     │
-   │    ?               low-confidence label        double-click    details pane                │
-   │    ⊘               details hidden by the OS    wheel           move                        │
-   │                                                                                            │
-   │  Config: ~/.config/whosgot/config.toml                                                     │
-   │  Version 0.1.0                                                                             │
-   │                                                                                            │
-───└────────────────────────────────────────────────────────────────────────────────────────────┘───
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+  whosgot   11 ports   5 open to network   5 hidden
+
+ Find a key: █
+  x       stop (asks first)
+  X       stop by force (asks first)
+  o       open in the browser
+  enter   what to do with this row
+  /       find by port, name or project
+  s       sort
+  a       show or hide the hidden rows
+  y       copy its address, port, command
+  space   mark; x then stops the marked
+  *       mark all, again to clear
+  f       quick filters
+  1       list by project, then port
+  2       group by project
+  3       group by what started it
+  v       next view
+  h l     fold, unfold a group or its ports
+  H L     fold, unfold all groups
+  j k     down, up
+  g G     first, last
+  ctrl-d  half a page down, ctrl-u up
+  tab     scroll the details
+  p       ask for a web page once
+  R       refresh now
+ 12 more lines: up down
+ enter run it   up down move   esc close
+
+  enter run it   esc close

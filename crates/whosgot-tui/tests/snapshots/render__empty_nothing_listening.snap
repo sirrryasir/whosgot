@@ -2,8 +2,8 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   0 listeners   0 hidden   0 stale   0 open to network                    quiet   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  whosgot   0 ports
+
 
 
 
@@ -30,5 +30,5 @@ expression: h.text()
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
- a show all   ? help   q quit
+
+  / find   a hidden   q quit   ? all keys

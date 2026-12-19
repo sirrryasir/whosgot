@@ -133,8 +133,14 @@ fn group_has_newcomer(ctx: &Ctx<'_>, g: u32) -> bool {
         .any(|p| !ctx.mine(p) || ctx.hard_stop(p))
 }
 
-/// Step 5: wait up to `wait_free` for the port to have no listener.
-fn verify(engine: &mut Engine, u: &StopUnit) -> UnitOutcome {
+/// The unit's ports with no listener at all in `snap`, on any address or protocol.
+fn free_in(snap: &Snapshot, u: &StopUnit) -> Vec<u16> {
+    let held = |p: &u16| snap.listeners.iter().any(|l| l.port == *p);
+    u.ports.iter().copied().filter(|p| !held(p)).collect()
+}
+
+/// Step 5: wait up to `wait_free` for the port to have no listener. `free` gets `free_in`.
+fn verify(engine: &mut Engine, u: &StopUnit, free: &mut Vec<u16>) -> UnitOutcome {
     let wait_free = engine.config.stop.wait_free;
     let deadline = engine.clock.now() + wait_free;
     let polls = (wait_free.as_millis() / POLL.as_millis()).max(1);
@@ -142,7 +148,10 @@ fn verify(engine: &mut Engine, u: &StopUnit) -> UnitOutcome {
     for i in 0..polls {
         if let Ok((snap, _)) = engine.refresh(Depth::Fast) {
             match snap.listeners.iter().find(|l| on_unit(u, l)) {
-                None => return UnitOutcome::Stopped,
+                None => {
+                    *free = free_in(&snap, u);
+                    return UnitOutcome::Stopped;
+                }
                 Some(l) => {
                     let holder = l.process;
                     let parent = holder
@@ -172,20 +181,29 @@ fn run_container(
     plan: &StopPlan,
     i: usize,
     on_event: &mut dyn FnMut(StopEvent),
+    free: &mut Vec<u16>,
 ) -> UnitOutcome {
     let u = &plan.units[i];
     let Some(c) = &u.container else {
         return UnitOutcome::Failed(ActionError::NotFound);
     };
     if !fresh.containers.iter().any(|x| x.id == c.id) {
+        *free = free_in(fresh, u);
         return UnitOutcome::AlreadyGone;
     }
     let kill = plan.options.force;
     on_event(StopEvent::ContainerStopping { unit: i, kill });
     let timeout = engine.config.stop.container_grace;
     match engine.actuator.container_stop(c, timeout, kill) {
-        Ok(()) => verify(engine, u),
-        Err(ActionError::NotFound) => UnitOutcome::AlreadyGone,
+        Ok(()) => verify(engine, u, free),
+        // `fresh` still had it, so it is too old to tell whether the port is free.
+        Err(ActionError::NotFound) => match engine.refresh(Depth::Fast) {
+            Ok((snap, _)) => {
+                *free = free_in(&snap, u);
+                UnitOutcome::AlreadyGone
+            }
+            Err(_) => UnitOutcome::Unknown,
+        },
         Err(ActionError::PermissionDenied) => needs_elevation("the container engine"),
         Err(e) => UnitOutcome::Failed(e),
     }
@@ -198,6 +216,7 @@ fn run_processes(
     i: usize,
     on_event: &mut dyn FnMut(StopEvent),
     handled: &mut BTreeSet<ProcKey>,
+    free: &mut Vec<u16>,
 ) -> Result<UnitOutcome, UnitOutcome> {
     let u = &plan.units[i];
     let opts = &plan.options;
@@ -310,7 +329,7 @@ fn run_processes(
     if !survivors.is_empty() {
         return Ok(UnitOutcome::Survived(survivors));
     }
-    Ok(verify(engine, u))
+    Ok(verify(engine, u, free))
 }
 
 fn kind_str(k: UnitKind) -> &'static str {
@@ -383,8 +402,10 @@ pub(crate) fn execute(
     let forged = plan.seal == 0 || plan.seal != engine.seal(plan);
     let mut handled = BTreeSet::new();
     let mut outcomes = Vec::with_capacity(plan.units.len());
+    let mut free = Vec::with_capacity(plan.units.len());
     for (i, u) in plan.units.iter().enumerate() {
         on_event(StopEvent::UnitStarted { unit: i });
+        let mut free_now = Vec::new();
         let outcome = if forged {
             UnitOutcome::StalePlan
         } else if let Some(r) = &u.refusal {
@@ -401,11 +422,20 @@ pub(crate) fn execute(
                 Err(e) => {
                     UnitOutcome::Failed(ActionError::Refused(format!("cannot observe again: {e}")))
                 }
-                Ok((snap, _)) if u.kind == UnitKind::Container => {
-                    run_container(engine, &snap, plan, i, on_event)
+                Ok((snap, _)) => {
+                    if u.kind == UnitKind::Container {
+                        run_container(engine, &snap, plan, i, on_event, &mut free_now)
+                    } else {
+                        let handled = &mut handled;
+                        let outcome =
+                            run_processes(engine, &snap, plan, i, on_event, handled, &mut free_now)
+                                .unwrap_or_else(|o| o);
+                        if outcome == UnitOutcome::AlreadyGone {
+                            free_now = free_in(&snap, u);
+                        }
+                        outcome
+                    }
                 }
-                Ok((snap, _)) => run_processes(engine, &snap, plan, i, on_event, &mut handled)
-                    .unwrap_or_else(|o| o),
             }
         };
         on_event(StopEvent::UnitFinished {
@@ -413,6 +443,7 @@ pub(crate) fn execute(
             outcome: outcome.clone(),
         });
         outcomes.push(outcome);
+        free.push(free_now);
     }
     let log_error = engine.state_dir.clone().and_then(|dir| {
         append_log(&dir, plan, &outcomes, engine.clock.now())
@@ -421,6 +452,7 @@ pub(crate) fn execute(
     });
     StopReport {
         units: outcomes,
+        free,
         log_error,
     }
 }

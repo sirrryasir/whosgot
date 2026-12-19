@@ -542,19 +542,21 @@ fn container_units(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopU
         .collect()
 }
 
-/// `StopUnit::ports`. A socket another process also holds stays open, so it does not count.
+/// `StopUnit::ports`. A port with a socket that anything else holds too, on any address or
+/// protocol, stays in use, so it does not count.
 fn freed_ports(snap: &Snapshot, u: &StopUnit) -> Vec<u16> {
-    let others: BTreeSet<u16> = snap
-        .listeners
-        .iter()
-        .filter(|l| match &u.container {
+    let (ours, others): (Vec<&Listener>, Vec<&Listener>) =
+        snap.listeners.iter().partition(|l| match &u.container {
             Some(c) => l.container.as_ref() == Some(&c.id),
             None => !l.holders.is_empty() && l.holders.iter().all(|k| u.processes.contains(k)),
-        })
+        });
+    let kept: BTreeSet<u16> = others.iter().map(|l| l.port).collect();
+    let more: BTreeSet<u16> = ours
+        .iter()
         .map(|l| l.port)
-        .filter(|p| *p != u.port)
+        .filter(|p| *p != u.port && !kept.contains(p))
         .collect();
-    std::iter::once(u.port).chain(others).collect()
+    std::iter::once(u.port).chain(more).collect()
 }
 
 /// The units for one listener, before refusals.

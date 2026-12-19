@@ -2,33 +2,33 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT                   PORT  APP                           STARTED BY       UP  NOTE
+ ● docs-site                 3100  Vite                          VS Code      1h 16m
+
+ ● shop                      3000  web (container)               compose           -  network
+ ●                           3001  api (container)               compose           -  network
+ ○                           5433  PostgreSQL 16                 compose           -
+ ●                           9000  MinIO                         compose           -  network
+ ●                           9001  MinIO                         compose           -  network
+
+ ● shop-ml                   3211  Uvicorn                       tmux         1h 16m  network
+
+ ○ shop-web                  3210  Next.js 16                    Claude Code  1h 16m  orphan
+ ● @fix-cart                 3212  Next.js 16                    Claude Code  1h 16m
+
+ ○ (no project)              3773  t3-server                     systemd      1h 16m
+ ○                          46363  Vite                          VS Code      1h 16m
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
-   3000       all !     shop            web (container)    compose         -                      0
-   3001       all !     shop            api (container)    compose         -                      0
-   3100       local     docs-site       Vite               vscode          1h 16m   active        1
-   3210       local     shop-web        Next.js 16         claude-code †   1h 16m                 0
-   3211       all !     shop-ml         Uvicorn            tmux            1h 16m                 0
-   3212       local     shop-web@fix-…  Next.js 16         claude-code     1h 16m   active        3
-   3773       local     -               t3-server          systemd         1h 16m                 0
- > 5433   ┌─ Stop port 5433 ─────────────────────────────────────────────────────────────┐        0
-   9000   │                                                                              │        0
-   9001   │  PostgreSQL 16 (container)   shop   127.0.0.1:5433                           │        0
-   46363  │  Started by Docker Compose.                                                  │        0
-          │                                                                              │
-          │  This stops container shop-db-1 (postgres:16) through Docker, timeout 10s.   │
-          │                                                                              │
-          │  y stop    f force now    c compose project    n cancel                      │
-          │                                                                              │
-          └──────────────────────────────────────────────────────────────────────────────┘
+ Stop 5433?
 
+ PostgreSQL 16 (container) in shop
+ Listens on 127.0.0.1:5433.
+ Started by Docker Compose.
 
+ Stops container shop-db-1 (postgres:16) through Docker. It gets 10s to exit.
 
+ y stop it   esc keep it   f force at once   c whole compose project
 
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+  y stop it   esc keep it   f force at once   c whole compose project

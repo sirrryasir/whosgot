@@ -2,43 +2,43 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
-  *3000   ┌─ Stop 3 listeners ───────────────────────────────────────────────────────────┐        0
- > 3001   │                                                                              │        0
-   3100   │  Stops 3 ports (3000, 3210, 3212), 4 processes, 1 container                  │        1
-  *3210   │                                                                              │        0
-   3211   │  Port 3000                                                                   │        0
-  *3212   │  web (container)   shop   0.0.0.0:3000                                       │        3
-   3773   │  Started by Docker Compose.                                                  │        0
-   5433   │                                                                              │        0
-   9000   │  This stops container shop-web-1 (shop-web:dev) through Docker, timeout      │        0
-   9001   │  10s.                                                                        │        0
-   46363  │                                                                              │        0
-          │  Port 3210                                                                   │
-          │  Next.js 16   shop-web   127.0.0.1:3210                                      │
-          │  Started 1h 16m ago by Claude Code (session ended).                          │
-          │                                                                              │
-          │  This signals 1 process:                                                     │
-          │     47001  node node_modules/.bin/next dev -p 3210          holds port 3210  │
-          │                                                                              │
-          │  SIGTERM now. SIGKILL after 5s for any that remain.                          │
-          │                                                                              │
-          │  Port 3212                                                                   │
-          │  Next.js 16   shop-web@fix-cart   127.0.0.1:3212                             │
-          │  Started 1h 16m ago by Claude Code.                                          │
-          │                                                                              │
-          │  This signals 3 processes:                                                   │
-          │     48790  npm run dev                                                       │
-          │     48801  └ node node_modules/.bin/next dev -p 3212                         │
-          │     48811    └ node node_modules/.bin/next dev -p 3212      holds port 3212  │
-          │                                                                              │
-          │  SIGTERM now. SIGKILL after 5s for any that remain.                          │
-          │                                                                              │
-          │  y stop    f force now    l listener only    c compose project    n cancel   │
-          │                                                                              │
-          └──────────────────────────────────────────────────────────────────────────────┘
+  whosgot   11 ports   3 marked   5 open to network   5 hidden
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+ Stop 3 ports?
+
+ Stops 3 ports (3000, 3210, 3212), 4 processes, 1 container
+
+ Port 3000
+ web (container) in shop
+ Listens on 0.0.0.0:3000.
+ Started by Docker Compose.
+
+ Stops container shop-web-1 (shop-web:dev) through Docker. It gets 10s to exit.
+
+ Port 3210
+ Next.js 16 in shop-web
+ Listens on 127.0.0.1:3210.
+ Started 1h 16m ago by Claude Code (session ended).
+
+ Ends 1 process:
+    47001  node node_modules/.bin/next dev -p 3210                                       holds 3210
+
+ Asks it to exit first. Forces it only if it does not react in 5s.
+
+ Port 3212
+ Next.js 16 in shop-web@fix-cart
+ Listens on 127.0.0.1:3212.
+ Started 1h 16m ago by Claude Code.
+
+ Ends 3 processes:
+    48790  npm run dev
+    48801  └ node node_modules/.bin/next dev -p 3212
+    48811    └ node node_modules/.bin/next dev -p 3212                                   holds 3212
+
+ Asks them to exit first. Forces them only if they do not react in 5s.
+
+ y stop them   esc keep them   f force at once   l end only what holds the port
+ c whole compose project
+
+
+  y stop them   esc keep them   f force at once   l end only what holds the port

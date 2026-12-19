@@ -951,7 +951,12 @@ pub struct ReportUnitDoc {
     /// the port failed, so it is not known whether it is free).
     pub result: String,
     pub forced: bool,
+    /// Nothing at all listens on the first of `ports` any more: that port was looked at after
+    /// the stop. `free_ports` has the others.
     pub port_free: bool,
+    /// The `ports` that had no listener, on any address or protocol, after the stop.
+    #[serde(default)]
+    pub free_ports: Vec<u16>,
     pub survivors: Vec<u32>,
     pub message: Option<String>,
 }

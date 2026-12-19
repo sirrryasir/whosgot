@@ -988,3 +988,115 @@ fn stop_group_unknown_at_execute_is_a_stale_plan() {
     assert_eq!(r.report.units, [UnitOutcome::StalePlan]);
     assert!(signals(&r.calls).is_empty(), "{:?}", r.calls);
 }
+
+/// Process 200 on 127.0.0.1:3000 and 127.0.0.1:43117, and `other` sockets of process 300.
+fn a_and_b(other: &[&str]) -> RawSnapshot {
+    let mut sockets = vec![
+        socket("127.0.0.1:3000", &[200], 1000),
+        socket("127.0.0.1:43117", &[200], 1000),
+    ];
+    sockets.extend(other.iter().map(|a| socket(a, &[300], 1000)));
+    raw(
+        sockets,
+        vec![
+            login_shell(100, 1),
+            sproc(200, 100, "node", &["node", "a.js"], None),
+            sproc(300, 100, "node", &["node", "b.js"], None),
+        ],
+    )
+}
+
+/// The machine once process 200 is gone, with `other` sockets of process 300.
+fn without_200(other: &[&str]) -> RawSnapshot {
+    let mut r = a_and_b(other);
+    r.sockets.retain(|s| s.holders != [200]);
+    r.processes.retain(|p| p.pid != 200);
+    r
+}
+
+#[test]
+fn stop_reports_only_the_ports_seen_free_afterwards() {
+    let c = clock();
+    // (other sockets before, after, the ports the plan names, the ports seen free)
+    for (before, after, planned, free) in [
+        (&[][..], &[][..], &[3000, 43117][..], &[3000, 43117][..]),
+        // Another process has the second port on another address: never named.
+        (&["[::1]:43117"], &["[::1]:43117"], &[3000], &[3000]),
+        // The second port is taken again after the stop.
+        (&[], &["127.0.0.1:43117"], &[3000, 43117], &[3000]),
+        // Something else still listens on the port asked for, on another address.
+        (&["[::1]:3000"], &["[::1]:3000"], &[3000, 43117], &[43117]),
+    ] {
+        let first = a_and_b(before);
+        let dir = TempDir::new().unwrap();
+        let act = actuator_for(&first);
+        let snaps = vec![first.clone(), first.clone(), without_200(after)];
+        let mut engine = stop_engine(snaps, &c, dir.path(), act);
+        let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+        let target = snap
+            .listeners
+            .iter()
+            .find(|l| l.port == 3000 && l.process.is_some_and(|k| k.pid == 200))
+            .unwrap();
+        let plan = engine.plan_stop(
+            &snap,
+            std::slice::from_ref(&target.id),
+            &StopOptions::default(),
+            &cli_caller(false, false),
+        );
+        assert_eq!(plan.units[0].ports, planned);
+        let report = engine.execute_stop(&plan, &mut |_| {});
+        assert_eq!(report.units, [UnitOutcome::Stopped]);
+        assert_eq!(report.free, [free]);
+    }
+}
+
+#[test]
+fn stop_container_the_engine_no_longer_knows_looks_at_the_port_again() {
+    let mut before = raw(vec![socket("0.0.0.0:3000", &[], 0)], vec![]);
+    before.containers = Some(vec![container(
+        "4f2a9c1e0b7d4f2a9c1e0b7d",
+        "shop-web-1",
+        "shop-web:dev",
+        "0.0.0.0",
+        3000,
+    )]);
+    let mut gone = raw(vec![], vec![]);
+    gone.containers = Some(vec![]);
+    let mut taken = raw(vec![socket("0.0.0.0:3000", &[], 0)], vec![]);
+    taken.containers = Some(vec![]);
+    // (what the new look sees, if any; the outcome; the ports seen free)
+    for (after, outcome, free) in [
+        (Some(gone), UnitOutcome::AlreadyGone, &[3000][..]),
+        (Some(taken), UnitOutcome::AlreadyGone, &[]),
+        // Nothing seen: no claim about the port.
+        (None, UnitOutcome::Unknown, &[]),
+    ] {
+        let (c, dir) = (clock(), TempDir::new().unwrap());
+        let mut fake = fake_for(&before);
+        fake.results.push_back(Err(ActionError::NotFound));
+        let mut engine = Engine::new(
+            Box::new(FailAfter {
+                snaps: [before.clone(), before.clone()]
+                    .into_iter()
+                    .chain(after)
+                    .collect(),
+            }),
+            Box::new(SharedActuator::new(fake)),
+            whosgot_core::config::Config::default(),
+            std::sync::Arc::new(c.clone()),
+        )
+        .with_paths(dir.path().to_path_buf())
+        .with_self_pid(NOT_IN_TREE);
+        let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+        let plan = engine.plan_stop(
+            &snap,
+            &[lid(&snap, 3000)],
+            &StopOptions::default(),
+            &cli_caller(false, false),
+        );
+        let report = engine.execute_stop(&plan, &mut |_| {});
+        assert_eq!(report.units, [outcome]);
+        assert_eq!(report.free, [free]);
+    }
+}

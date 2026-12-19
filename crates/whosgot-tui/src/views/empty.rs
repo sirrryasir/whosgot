@@ -6,8 +6,11 @@ use ratatui::layout::Rect;
 use crate::app::App;
 use crate::state::plural;
 use crate::theme::Role;
-use crate::views::stop_dialog::wrap;
+use crate::views::panel::wrap;
 use crate::views::{fit, put};
+
+const SHOW: &str = "Press a to show them.";
+const WAITING: &str = "Waiting for new listeners. They appear here as they start.";
 
 pub fn text(app: &App) -> Vec<String> {
     if let Some(e) = &app.error
@@ -26,10 +29,10 @@ pub fn text(app: &App) -> Vec<String> {
     let mut v = vec!["No dev servers are listening.".to_string(), String::new()];
     if app.counts.hidden > 0 {
         v.push(hidden_why(app));
-        v.push("Press a to show them.".into());
+        v.push(SHOW.into());
         v.push(String::new());
     }
-    v.push("Waiting for new listeners. They appear here as they start.".into());
+    v.push(WAITING.into());
     v
 }
 
@@ -93,7 +96,19 @@ fn hidden_why(app: &App) -> String {
 
 pub fn render(app: &App, body: Rect, buf: &mut Buffer) {
     let room = body.width.saturating_sub(2) as usize;
-    let lines: Vec<String> = text(app).iter().flat_map(|l| wrap(l, room)).collect();
+    let high = body.height as usize;
+    let wrapped = |v: &[String]| -> Vec<String> { v.iter().flat_map(|l| wrap(l, room)).collect() };
+    let mut v = text(app);
+    let mut lines = wrapped(&v);
+    if lines.len() > high {
+        v.retain(|l| !l.is_empty() && l != WAITING);
+        lines = wrapped(&v);
+        // What to press is the last line, and the one to keep.
+        if v.last().is_some_and(|l| l == SHOW) {
+            lines.drain(..lines.len().saturating_sub(high));
+        }
+        lines.truncate(high);
+    }
     let top = body.y + body.height.saturating_sub(lines.len() as u16) / 2;
     for (i, l) in lines.iter().enumerate() {
         let l = fit(l, room, app.theme.ellipsis());

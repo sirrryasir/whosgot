@@ -2,43 +2,43 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 open to network                                                          laptop   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT       APP             ORIGIN          UP      │ 3211/tcp   Uvicorn   shop-ml                        unknown
-   3000       all !     shop          web (containe…  compose         -       │ URL        http://localhost:3211
-   3001       all !     shop          api (containe…  compose         -       │ Bind       0.0.0.0:3211   lan
-   3100       local     docs-site     Vite            vscode          1h 16m  │ Exposure   lan: reachable at 192.168.1.20:3211, 172.17.0.1:…
-   3210       local     shop-web      Next.js 16      claude-code †   1h 16m  │ Process    51000 uvicorn   user dev   up 1h 16m
- > 3211       all !     shop-ml       Uvicorn         tmux            1h 16m  │ Command    python -m uvicorn main:app --host 0.0.0.0 --port…
-   3212       local     shop-web@fi…  Next.js 16      claude-code     1h 16m  │ Tree       tmux: server 3300 › zsh 3310 › uvicorn 51000
-   3773       local     -             t3-server       systemd         1h 16m  │ Project    ~/Dev/shop/ml   branch main
-   5433       local     shop          PostgreSQL 16…  compose         -       │ Framework  Uvicorn   from: argv: uvicorn, exe: uvicorn
-   9000       all !     shop          MinIO (contai…  compose         -       │ Origin     tmux, session alive   from: tmux: server (pid 33…
-   9001       all !     shop          MinIO (contai…  compose         -       │ Activity   0 connections
-   46363      local     -             Vite            vscode          1h 16m  │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-                                                                              │
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT             PORT  APP                     STARTED BY       UP  NOTE           │ 3211  Uvicorn
+ ● docs-site           3100  Vite                    VS Code      1h 16m                 │ shop-ml, branch main
+                                                                                         │
+ ● shop                3000  web (container)         compose           -  network        │ ● Running, nobody connected.
+ ●                     3001  api (container)         compose           -  network        │   Other devices on your network can reach it.
+ ○                     5433  PostgreSQL 16           compose           -                 │
+ ●                     9000  MinIO                   compose           -  network        │ open     http://localhost:3211
+ ●                     9001  MinIO                   compose           -  network        │ reach    your network, 192.168.1.20, 172.17.0.1
+                                                                                         │          (listens on every address)
+ ● shop-ml             3211  Uvicorn                 tmux         1h 16m  network        │ by       tmux, 1h 16m ago
+                                                                                         │ process  uvicorn 51000
+ ○ shop-web            3210  Next.js 16              Claude Code  1h 16m  orphan         │ parents  tmux: server 3300 › zsh 3310
+ ● @fix-cart           3212  Next.js 16              Claude Code  1h 16m                 │ folder   ~/Dev/shop/ml
+                                                                                         │ command  python -m uvicorn main:app --host
+ ○ (no project)        3773  t3-server               systemd      1h 16m                 │          0.0.0.0 --port 3211
+ ○                    46363  Vite                    VS Code      1h 16m                 │
+                                                                                         │ x stop   o open   y copy   enter more
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+                                                                                         │
+
+  / find   x stop   o open   s sort   a hidden   ? all keys

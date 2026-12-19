@@ -109,6 +109,6 @@ fn details_with_probe_answer() {
             title: Some("Shop".into()),
         }),
     ));
-    h.code(crossterm::event::KeyCode::Enter);
+    h.app.handle(Event::Resize(120, 35));
     assert_snapshot!(h.text());
 }

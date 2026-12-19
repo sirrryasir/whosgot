@@ -1,0 +1,28 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT         PORT  APP                 STARTED BY       UP  NOTE
+ ● shop            9000  MinIO               compose           -  network
+ ●                 9001  MinIO               compose           -  network
+
+ ● shop-ml         3211  Uvicorn             tmux         1h 16m  network
+
+ ○ shop-web        3210  Next.js 16          Claude Code  1h 16m  orphan
+────────────────────────────────────────────────────────────────────────────────
+ Stop 3210?
+
+ Next.js 16 in shop-web
+ Listens on 127.0.0.1:3210.
+ Started 1h 16m ago by Claude Code (session ended).
+
+ Ends 1 process:
+    47001  node node_modules/.bin/next dev -p 3210                   holds 3210
+
+ Asks it to exit first. Forces it only if it does not react in 5s.
+
+ y stop it   esc keep it   f force at once
+
+  y stop it   esc keep it   f force at once

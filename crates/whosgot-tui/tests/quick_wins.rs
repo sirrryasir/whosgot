@@ -105,12 +105,15 @@ fn help_stays_in_the_footer_at_every_width() {
             for view in ['1', '2'] {
                 h.key(view);
                 let f = footer(&h);
-                assert!(f.contains("? help"), "{name} {w}: {f}");
-                assert!(f.contains("/ filter"), "{name} {w}: {f}");
+                assert!(f.contains("? all keys"), "{name} {w}: {f}");
+                assert!(f.contains("/ find"), "{name} {w}: {f}");
             }
-            h.code(KeyCode::Enter);
             h.code(KeyCode::Tab);
-            assert!(footer(&h).contains("? help"), "{name} {w}: {}", footer(&h));
+            assert!(
+                footer(&h).contains("? all keys"),
+                "{name} {w}: {}",
+                footer(&h)
+            );
         }
     }
 }
@@ -129,13 +132,12 @@ fn the_elevation_note_sits_beside_the_hints() {
     let mut h = H::new("restricted", (100, 30));
     h.key('a');
     let f = footer(&h);
-    assert!(f.contains("x stop") && f.contains("q quit"), "{f}");
+    assert!(f.contains("x stop") && f.contains("? all keys"), "{f}");
     assert!(f.ends_with("partly hidden by the OS (e)"), "{f}");
     // The row itself says it too.
     h.go_to(4000);
-    h.code(KeyCode::Enter);
     let t = h.text();
-    assert!(t.contains("the OS hides which process"), "{t}");
+    assert!(t.contains("The OS hides which process"), "{t}");
 }
 
 #[test]
@@ -145,12 +147,14 @@ fn the_exposed_count_is_the_last_to_leave_the_header() {
         h.key('a');
         let t = header(&h);
         assert!(
-            t.contains("exposed") || t.contains("open to network"),
+            t.contains("5 on network") || t.contains("5 open to network"),
             "{w}: {t}"
         );
         assert!(!t.contains('\u{2026}'), "{w}: {t}");
     }
-    assert!(header(&h()).contains("5 open to network"));
+    // Nothing to say is not said.
+    let t = header(&H::new("orphans", (120, 24)));
+    assert!(!t.contains("network") && !t.contains(" 0 "), "{t}");
 }
 
 /// Modifiers and colours of one screen row, without repeats.
@@ -163,20 +167,22 @@ fn looks(h: &H, w: u16, y: u16) -> Vec<(Color, Modifier)> {
     v
 }
 
+const BAR: (Color, Modifier) = (Color::Blue, Modifier::BOLD.union(Modifier::REVERSED));
+
 #[test]
 fn the_selected_row_has_one_style() {
     let mut h = h();
-    // 3211 is open to the network (yellow), 3212 is active (green) and gets marked (bold).
+    // 3211 is open to the network (red), 3212 is in use (green) and gets marked (bold).
     h.go_to(3212);
     h.key(' ');
     for port in [3211, 3212] {
         h.go_to(port);
-        let y = h.text().lines().position(|l| l.starts_with(" >")).unwrap() as u16;
-        assert_eq!(looks(&h, 100, y), [(Color::Reset, Modifier::REVERSED)]);
+        let y = cursor_line(&h);
+        assert_eq!(looks(&h, 100, y), [BAR]);
     }
     for view in ['2', '3'] {
         h.keys(&format!("{view}g"));
-        assert_eq!(looks(&h, 100, 3), [(Color::Reset, Modifier::REVERSED)]);
+        assert_eq!(looks(&h, 100, 3), [BAR]);
     }
 }
 
@@ -187,30 +193,38 @@ fn a_gone_row_under_the_cursor_still_looks_gone() {
     let mut s = h.snap.as_ref().clone();
     s.listeners.retain(|l| l.port != 3100);
     h.apply(s);
-    let y = h.text().lines().position(|l| l.starts_with(" >")).unwrap() as u16;
-    let want = Modifier::REVERSED | Modifier::CROSSED_OUT;
-    assert_eq!(looks(&h, 100, y), [(Color::Reset, want)]);
+    let want = BAR.1 | Modifier::CROSSED_OUT;
+    let y = cursor_line(&h);
+    assert_eq!(looks(&h, 100, y), [(Color::Blue, want)]);
 }
 
 #[test]
-fn only_rules_and_empty_values_are_dim() {
+fn only_rules_and_quiet_dots_are_dim() {
     let dim = |h: &H, what: &str| {
         let (w, hh) = h.app.size();
         let buf = render_buf(&h.app, w, hh);
         for y in 0..hh {
             let text: String = (0..w)
-                .filter(|x| buf[(*x, y)].modifier.contains(Modifier::DIM))
+                .filter(|x| {
+                    let c = &buf[(*x, y)];
+                    c.modifier.contains(Modifier::DIM) || c.fg == Color::DarkGray
+                })
                 .map(|x| buf[(x, y)].symbol().to_string())
                 .collect();
-            let odd = text.trim_matches(|c| "-\u{2500}\u{2502} ".contains(c));
+            let odd = text.trim_matches(|c| "-\u{2500}\u{2502}\u{25cb} ".contains(c));
             assert!(odd.is_empty(), "{what}, row {y}: {odd}");
         }
     };
-    for name in ["laptop", "restricted", "orphans"] {
-        let mut h = H::with(name, (140, 40), opts(), true);
+    for (name, color) in [
+        ("laptop", true),
+        ("laptop", false),
+        ("restricted", true),
+        ("orphans", true),
+    ] {
+        let o = whosgot_tui::TuiOptions { color, ..opts() };
+        let mut h = H::with(name, (140, 40), o, true);
         dim(&h, name);
         h.keys("a2");
-        h.code(KeyCode::Enter);
         dim(&h, name);
         for menu in ['?', 's', 'f', 'y', 'e'] {
             h.key(menu);
@@ -225,7 +239,8 @@ fn only_rules_and_empty_values_are_dim() {
 
 #[test]
 fn numbers_end_in_the_same_column_and_columns_do_not_touch() {
-    let h = H::with("laptop", (140, 30), opts(), true);
+    let mut h = H::with("laptop", (140, 30), opts(), true);
+    h.keys("sp");
     let t = h.text();
     let lines: Vec<Vec<char>> = t
         .lines()
@@ -234,8 +249,10 @@ fn numbers_end_in_the_same_column_and_columns_do_not_touch() {
         .map(|l| l.chars().collect())
         .collect();
     let head: String = lines[0].iter().collect();
-    for title in ["CONN", "PID"] {
+    // The sorted column has its mark after the title.
+    for title in ["PORT", "UP"] {
         let end = head.find(title).unwrap() + title.len();
+        let end = end + usize::from(title == "PORT");
         for l in &lines {
             assert!(
                 l[end - 1] != ' ' && l[end] == ' ' && l[end + 1] == ' ',
@@ -246,13 +263,19 @@ fn numbers_end_in_the_same_column_and_columns_do_not_touch() {
 }
 
 #[test]
-fn text_cut_at_the_right_edge_ends_in_an_ellipsis() {
-    for w in 40..=60 {
-        let h = H::with("laptop", (w, 24), opts(), true);
+fn a_name_too_long_for_its_column_ends_in_an_ellipsis() {
+    for w in 40..=200 {
+        let mut h = H::with("laptop", (w, 24), opts(), true);
+        let mut s = h.snap.as_ref().clone();
+        for p in &mut s.projects {
+            p.name = "a-project-with-a-name-that-never-ends".into();
+        }
+        h.apply(s);
         let t = h.text();
-        let row = t.lines().find(|l| l.contains("5433")).unwrap();
+        let mut rows = t.lines().skip(3);
+        let row = rows.find(|l| l.contains(" 3100 ")).unwrap();
         assert!(row.contains('\u{2026}'), "{w}: {row}");
-        assert!(row.chars().count() < w as usize, "{w}: {row}");
+        assert!(row.chars().count() <= w as usize, "{w}: {row}");
     }
 }
 
@@ -273,21 +296,21 @@ fn a_node_server_without_a_framework_shows_its_script() {
 }
 
 #[test]
-fn every_line_of_help_can_be_reached_at_any_size() {
-    for (w, height) in [(40, 8), (60, 20), (80, 24), (99, 30), (100, 24), (140, 40)] {
+fn every_key_can_be_reached_at_any_size() {
+    for (w, height) in [(40, 8), (60, 20), (80, 24), (104, 30), (105, 24), (140, 40)] {
         let mut h = H::new("laptop", (w, height));
         h.key('?');
         let mut seen = h.text();
         for _ in 0..60 {
-            h.key('j');
+            h.code(KeyCode::Down);
             seen.push_str(&h.text());
         }
         for line in [
             "down, up",
             "stop (asks first)",
-            "help, quit",
-            "open to the",
-            "details hidden",
+            "quit",
+            "other devices can",
+            "the OS hides some",
             "Config: ",
             "Version 0.1.0",
         ] {
@@ -295,39 +318,66 @@ fn every_line_of_help_can_be_reached_at_any_size() {
         }
         // Past the end it stays, so one step up shows.
         let end = h.text();
-        assert_eq!(
-            end.contains("j k scroll"),
-            h.key('k').is_empty() && h.text() != end
-        );
-        h.key('G');
+        h.code(KeyCode::Up);
+        h.code(KeyCode::End);
         assert_eq!(h.text(), end);
-        // Other keys do nothing here, and `?` closes it.
-        assert!(h.key('x').is_empty());
-        h.key('?');
-        assert!(!h.text().contains(" Keys "), "{}", h.text());
+        h.code(KeyCode::Esc);
+        assert!(!h.text().contains("Find a key"), "{}", h.text());
     }
 }
 
 #[test]
-fn help_on_a_small_terminal_is_one_column_without_cut_text() {
-    let mut h = H::new("laptop", (80, 24));
-    h.key('?');
-    let first = h.text();
-    for _ in 0..60 {
-        let t = h.text();
-        for l in t.lines() {
-            // The lines of the box; the table behind it may be cut.
-            let Some((_, rest)) = l.split_once(['\u{2502}', '\u{250c}', '\u{2514}']) else {
-                continue;
-            };
-            let Some((inside, _)) = rest.rsplit_once(['\u{2502}', '\u{2510}', '\u{2518}']) else {
-                panic!("the box is open: {l}");
-            };
-            assert!(!inside.contains('\u{2026}'), "cut: {inside}\n{t}");
-        }
-        h.key('j');
+fn the_key_list_filters_while_typing_and_runs_a_key() {
+    let mut h = h();
+    h.keys("?gro");
+    let t = h.text();
+    assert!(
+        t.contains("group by project") && !t.contains("pause"),
+        "{t}"
+    );
+    h.code(KeyCode::Enter);
+    let t = h.text();
+    assert!(!t.contains("Find a key") && t.contains("5 ports"), "{t}");
+    // `x` from the list still asks first.
+    h.keys("1?stop (asks");
+    assert!(matches!(
+        h.code(KeyCode::Enter).as_slice(),
+        [Command::PlanStop(..)]
+    ));
+    h.code(KeyCode::Esc);
+    // A line that only explains something, and no line at all, run nothing.
+    for text in ["version", "zzz"] {
+        h.keys(&format!("?{text}"));
+        assert!(h.code(KeyCode::Enter).is_empty());
+        assert!(h.text().contains("Find a key"));
+        h.code(KeyCode::Esc);
     }
-    insta::assert_snapshot!(first);
+}
+
+#[test]
+fn enter_lists_what_can_be_done_and_runs_the_choice() {
+    let mut h = h();
+    h.go_to(3210);
+    h.code(KeyCode::Enter);
+    assert!(h.text().contains("What to do with 3210"), "{}", h.text());
+    // The first line is stop: enter on it opens the question and confirms nothing.
+    assert!(matches!(
+        h.code(KeyCode::Enter).as_slice(),
+        [Command::PlanStop(..)]
+    ));
+    assert!(h.app.dialog_open());
+    h.code(KeyCode::Enter);
+    assert!(!h.app.dialog_open(), "enter cancels");
+    // Arrows reach the others, a letter runs at once.
+    h.code(KeyCode::Enter);
+    h.code(KeyCode::Down);
+    h.key('j');
+    assert!(matches!(
+        h.code(KeyCode::Enter).as_slice(),
+        [Command::Open(_)]
+    ));
+    h.code(KeyCode::Enter);
+    assert!(matches!(h.key('o').as_slice(), [Command::Open(_)]));
 }
 
 /// Stops the marked rows (or the one under the cursor) with these outcomes.
@@ -340,6 +390,7 @@ fn finish(h: &mut H, outcomes: &[UnitOutcome]) -> String {
     assert_eq!(plan.units.len(), outcomes.len());
     let report = StopReport {
         units: outcomes.to_vec(),
+        free: plan.units.iter().map(|u| u.ports.clone()).collect(),
         log_error: None,
     };
     h.app.handle(Event::StopFinished(plan, report));
@@ -388,11 +439,11 @@ fn a_refusal_for_a_hidden_process_offers_elevation() {
         t.contains("cannot see which process holds port 4000"),
         "{t}"
     );
-    assert!(t.contains("e  restart whosgot elevated"), "{t}");
+    assert!(t.contains("e restart whosgot elevated"), "{t}");
     // `y` signals nothing here.
     assert!(h.key('y').is_empty());
     h.key('e');
-    assert!(h.text().contains("Restart elevated"), "{}", h.text());
+    assert!(h.text().contains("Restart whosgot"), "{}", h.text());
     assert_eq!(h.key('y'), [Command::Elevate]);
 }
 
@@ -456,6 +507,96 @@ fn stop_mark_all_leaves_out_an_agents_helper_unless_all_rows_are_shown() {
     assert_eq!(planned(&mut h), (11, true));
     h.keys("**a*");
     assert!(planned(&mut h).1);
+}
+
+/// The laptop with a language server that claude started in shop-web, and nothing else of
+/// claude's session on screen in the origin view when `alone`.
+fn with_tool_row(alone: bool) -> H {
+    let mut h = h();
+    let mut s = h.snap.as_ref().clone();
+    let mut l = h.listener(3212);
+    l.port = 43117;
+    l.id.0 = "tcp:43117:49900:1".into();
+    l.skip_in_bulk = true;
+    if alone {
+        s.listeners.retain(|l| l.port != 3212);
+    }
+    s.listeners.push(l);
+    h.apply(s);
+    h
+}
+
+/// Puts the cursor on the header of the group that holds `port` and presses `x`.
+fn stop_group_of(h: &mut H, port: u16) -> Option<Vec<String>> {
+    h.go_to(port);
+    for _ in 0..60 {
+        if h.app.cursor_id().is_none() {
+            break;
+        }
+        h.key('k');
+    }
+    assert!(h.app.cursor_id().is_none(), "on a group header");
+    match h.key('x').into_iter().next() {
+        Some(Command::PlanStop(_, ids, _)) => Some(ids.into_iter().map(|i| i.0).collect()),
+        Some(c) => panic!("{c:?}"),
+        None => None,
+    }
+}
+
+#[test]
+fn stop_group_leaves_out_an_agents_helper_unless_all_rows_are_shown() {
+    for view in ['2', '3'] {
+        let mut h = with_tool_row(false);
+        h.key(view);
+        let ids = stop_group_of(&mut h, 3212).expect("a plan");
+        let has = |ids: &[String], p: &str| ids.iter().any(|i| i.contains(p));
+        assert!(
+            has(&ids, ":3212:") && !has(&ids, ":43117:"),
+            "{view} {ids:?}"
+        );
+        let m = h.app.status_text().unwrap_or_default().to_string();
+        assert!(m.starts_with("Left out 1 listener a tool started."), "{m}");
+        h.code(KeyCode::Esc);
+        // With all rows shown the group is everything in it.
+        h.key('a');
+        let ids = stop_group_of(&mut h, 3212).expect("a plan");
+        assert!(
+            has(&ids, ":3212:") && has(&ids, ":43117:"),
+            "{view} {ids:?}"
+        );
+    }
+}
+
+#[test]
+fn stop_group_of_only_helpers_opens_no_dialog() {
+    let mut h = with_tool_row(true);
+    h.key('3');
+    assert_eq!(stop_group_of(&mut h, 43117), None);
+    assert!(!h.app.dialog_open());
+    let m = h.app.status_text().unwrap_or_default().to_string();
+    assert!(m.contains("a tool started"), "{m}");
+    h.key('a');
+    assert!(stop_group_of(&mut h, 43117).is_some());
+}
+
+#[test]
+fn stop_result_calls_only_checked_ports_free() {
+    let mut h = two_ports();
+    h.go_to(3773);
+    h.open_stop('x');
+    let Some(Command::ExecuteStop(plan)) = h.key('y').pop() else {
+        panic!("no stop");
+    };
+    let report = StopReport {
+        units: vec![UnitOutcome::Stopped],
+        free: vec![vec![3773]],
+        log_error: None,
+    };
+    h.app.handle(Event::StopFinished(plan, report));
+    assert_eq!(
+        h.app.status_text(),
+        Some("Stopped 3773. The port is free. 43117 still has another listener.")
+    );
 }
 
 /// The laptop where the server on 3773 also holds 43117.
@@ -541,4 +682,237 @@ fn empty_state_lines_are_whole_at_46_columns() {
     h.keys("/shop-that-is-not-here");
     let t = words(&h);
     assert!(t.contains("esc clears the filter."), "{t}");
+}
+
+#[test]
+fn the_empty_state_fits_a_small_terminal() {
+    for (w, height) in [(46, 10), (40, 8), (40, 9), (46, 24)] {
+        let mut h = H::new("laptop", (w, height));
+        let mut s = h.snap.as_ref().clone();
+        s.listeners
+            .iter_mut()
+            .for_each(|l| l.hidden_by_default = true);
+        h.apply(s);
+        let t = h.text();
+        let lines: Vec<&str> = t.lines().collect();
+        let end = lines.len() - 2;
+        assert!(
+            lines[2..end]
+                .iter()
+                .any(|l| l.contains("Press a to show them.")),
+            "{w}x{height}\n{t}"
+        );
+        for l in [lines[0], lines[1], lines[end], lines[end + 1]] {
+            for word in ["listening", "Waiting", "They", "config", "Press"] {
+                assert!(!l.contains(word), "{w}x{height}: {l}\n{t}");
+            }
+        }
+        assert_eq!(t.contains("Waiting for new"), height == 24, "{t}");
+    }
+}
+
+type Ask = (&'static str, fn(&mut H) -> Vec<Command>);
+
+/// Presses, clicks and menu choices that stop the group whose header is under the cursor.
+const GROUP_STOPS: [Ask; 6] = [
+    ("x", |h| h.key('x')),
+    ("X", |h| h.key('X')),
+    ("enter, x", |h| {
+        h.code(KeyCode::Enter);
+        h.key('x')
+    }),
+    ("enter, enter", |h| {
+        h.code(KeyCode::Enter);
+        h.code(KeyCode::Enter)
+    }),
+    ("? and typing", |h| {
+        h.keys("?stop (asks");
+        h.code(KeyCode::Enter)
+    }),
+    ("a click on the footer", |h| {
+        let x = footer(h).find("x stop").unwrap() as u16;
+        h.app.handle(click(x, 29))
+    }),
+];
+
+#[test]
+fn stop_group_leaves_out_an_agents_helper_whichever_way_it_is_asked() {
+    for (how, ask) in GROUP_STOPS {
+        for view in ['2', '3'] {
+            let mut h = with_tool_row(false);
+            h.key(view);
+            // Moves to the header; the question it opens is closed again.
+            stop_group_of(&mut h, 3212);
+            h.code(KeyCode::Esc);
+            h.tick(std::time::Duration::from_secs(7));
+            let cmds = ask(&mut h);
+            let [Command::PlanStop(_, ids, _)] = cmds.as_slice() else {
+                panic!("{how}: {cmds:?}");
+            };
+            let has = |p: &str| ids.iter().any(|i| i.0.contains(p));
+            assert!(has(":3212:") && !has(":43117:"), "{how}, view {view}");
+            let f = footer(&h);
+            assert!(f.contains("Left out 1 listener a tool started."), "{f}");
+        }
+    }
+}
+
+#[test]
+fn blocks_have_a_blank_line_between_them_that_the_cursor_skips() {
+    let mut h = h();
+    let t = h.text();
+    let at = |s: &str| t.lines().position(|l| l.contains(s)).unwrap();
+    assert_eq!(at(" 3000 ") - at("docs-site "), 2, "{t}");
+    // Every step lands on a row, down and up again.
+    let ids = h.app.visible_ids();
+    h.key('g');
+    for id in &ids {
+        assert_eq!(h.app.cursor_id(), Some(id.as_str()));
+        h.key('j');
+    }
+    for id in ids.iter().rev() {
+        assert_eq!(h.app.cursor_id(), Some(id.as_str()));
+        h.key('k');
+    }
+    // A click on the blank line does nothing.
+    h.app.handle(click(5, 4));
+    assert_eq!(h.app.cursor_id(), Some(ids[0].as_str()));
+    // Other orders have no blocks, so every row names its project.
+    h.keys("sp");
+    let t = h.text();
+    assert_eq!(t.matches(" shop-web ").count(), 1, "{t}");
+    assert!(t.contains("shop-web@fix-cart"), "{t}");
+}
+
+#[test]
+fn the_cursor_starts_on_the_first_row_although_projects_arrive_later() {
+    let start = |early_key: bool| {
+        let (_, plain, delta) = snapshot("laptop");
+        let mut app = whosgot_tui::App::new(opts());
+        app.handle(Event::Resize(100, 30));
+        app.handle(Event::Staging(true));
+        app.handle(Event::Snapshot(plain.clone(), delta.clone()));
+        if early_key {
+            app.handle(key(KeyCode::Down));
+        }
+        let before = app.cursor_id().unwrap().to_string();
+        app.handle(Event::Snapshot(with_projects(&plain), delta));
+        app.handle(Event::Staging(false));
+        let first = app.visible_ids()[0].clone();
+        (before, app.cursor_id().unwrap().to_string(), first)
+    };
+    let (_, now, first) = start(false);
+    assert_eq!(now, first);
+    // Once a key was used the cursor stays with its row.
+    let (before, now, _) = start(true);
+    assert_eq!(now, before);
+}
+
+#[test]
+fn the_question_is_asked_beside_or_below_the_row_it_is_about() {
+    for (w, height) in [(80, 24), (104, 30), (105, 30), (200, 50)] {
+        let mut h = H::with("laptop", (w, height), opts(), true);
+        h.go_to(3210);
+        h.open_stop('x');
+        let t = h.text();
+        let buf = render_buf(&h.app, w, height);
+        let y = cursor_line(&h);
+        let row: String = (0..w).map(|x| buf[(x, y)].symbol()).collect();
+        assert!(row.contains("3210") && t.contains("Stop 3210?"), "{t}");
+        assert!(t.contains("47001"), "what is ended is on screen\n{t}");
+    }
+}
+
+#[test]
+fn every_process_of_a_stop_can_be_read_on_a_tiny_terminal() {
+    let mut h = H::with("laptop", (40, 8), opts(), true);
+    h.go_to(3212);
+    h.open_stop('x');
+    let mut seen = String::new();
+    for _ in 0..30 {
+        let t = h.text();
+        assert!(
+            t.contains("Stop 3212?") && t.contains("esc keep them"),
+            "{t}"
+        );
+        seen.push_str(&t);
+        h.key('j');
+    }
+    for pid in ["48790", "48801", "48811"] {
+        assert!(seen.contains(pid), "{pid}\n{seen}");
+    }
+}
+
+#[test]
+fn quitting_says_what_was_stopped() {
+    let mut h = h();
+    assert_eq!(h.app.farewell(), None);
+    h.go_to(3210);
+    finish(&mut h, &[UnitOutcome::Unknown]);
+    assert_eq!(h.app.farewell(), None);
+    finish(&mut h, &[UnitOutcome::Stopped]);
+    h.go_to(9000);
+    finish(&mut h, &[UnitOutcome::Stopped]);
+    assert_eq!(
+        h.app.farewell().unwrap(),
+        // The container holds both of its ports.
+        "Stopped 3210 (Next.js 16), 9000 and 9001 (MinIO)."
+    );
+}
+
+fn luminance(c: u32) -> f64 {
+    let part = |shift: u32| {
+        let v = f64::from(c >> shift & 0xff) / 255.0;
+        if v <= 0.03928 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * part(16) + 0.7152 * part(8) + 0.0722 * part(0)
+}
+
+fn contrast(a: u32, b: u32) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn text_contrast_is_enough_on_a_dark_and_a_light_palette() {
+    // Background, text, red, green, yellow, blue, cyan, bright black.
+    const DARK: [u32; 8] = [
+        0x1a120e, 0xf0dfd8, 0xeca9a3, 0xa3eca9, 0xecdaa3, 0xa3c1ec, 0xa3e6ec, 0xb6a8a1,
+    ];
+    const LIGHT: [u32; 8] = [
+        0xffffff, 0x1f2328, 0xcf222e, 0x116329, 0x4d2d00, 0x0969da, 0x1b7c83, 0x57606a,
+    ];
+    let colour = |c: Color, p: &[u32; 8]| match c {
+        Color::Reset => p[1],
+        Color::Red => p[2],
+        Color::Green => p[3],
+        Color::Yellow => p[4],
+        Color::Blue => p[5],
+        Color::Cyan => p[6],
+        Color::DarkGray => p[7],
+        c => panic!("{c:?} is not one of the colours in use"),
+    };
+    for color in [true, false] {
+        let o = whosgot_tui::TuiOptions { color, ..opts() };
+        let mut h = H::with("laptop", (120, 35), o, true);
+        h.go_to(3210);
+        let mut screens = vec![render_buf(&h.app, 120, 35)];
+        h.open_stop('x');
+        screens.push(render_buf(&h.app, 120, 35));
+        h.code(KeyCode::Esc);
+        h.keys("*?s");
+        screens.push(render_buf(&h.app, 120, 35));
+        for (buf, p) in screens.iter().flat_map(|b| [(b, &DARK), (b, &LIGHT)]) {
+            for c in buf.content.iter().filter(|c| c.symbol() != " ") {
+                assert_eq!(c.bg, Color::Reset, "the terminal's own background");
+                // Reversed swaps the two, which leaves the ratio as it is.
+                let r = contrast(colour(c.fg, p), p[0]);
+                assert!(r >= 4.5, "{:?} {r:.1}", c);
+            }
+        }
+    }
 }

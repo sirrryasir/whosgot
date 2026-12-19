@@ -2,33 +2,38 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   2 listeners   0 hidden   1 stale   0 open to network                   laptop   every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
- > 3210       local     -               Next.js            claude-code †   2d 4h                  0
-   3400       local     -               node server.js     systemd         1d 4h    stale         0
+  whosgot   2 ports   1 stale
 
+   PROJECT        PORT  APP                 STARTED BY       UP  NOTE       │ 3210  Next.js
+ ○ (no project)   3210  Next.js             Claude Code   2d 4h  orphan     │ (no project)
+ ●                3400  node server.js      systemd       1d 4h  stale      │
+                                                                            │ ○ Running, nobody connected.
+                                                                            │   Claude Code started it and that session
+                                                                            │   has ended.
+                                                                            │
+                                                                            │ open     http://localhost:3210
+                                                                            │ reach    this machine only, 127.0.0.1
+                                                                            │ by       Claude Code, 2d 4h ago
+                                                                            │ process  node 8100
+                                                                            │ command  node
+                                                                            │          /home/dev/Dev/shop/web/node_modul
+                                                                            │          es/.bin/next dev -p 3210
+                                                                            │
+                                                                            │ x stop   o open   y copy   enter more
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
 
-
-
-
-
-
-
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────
- 3210/tcp   Next.js                                                                         unknown
- URL        http://localhost:3210
- Bind       127.0.0.1:3210   loopback only
- Process    8100 node   up 2d 4h
- Command    node /home/dev/Dev/shop/web/node_modules/.bin/next dev -p 3210
- Framework  Next.js   from: argv: next dev
- Origin     Claude Code, session ended   from: CLAUDECODE, CLAUDE_CODE_ENTRYPOINT   medium
- Activity   0 connections
-
-
-
-────────────────────────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
+  / find   x stop   o open   s sort   a hidden   ? all keys

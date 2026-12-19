@@ -1,4 +1,4 @@
-//! The header line, the footer (hints, status or the filter line) and the quick-filter menu.
+//! The header line and the footer (hints, status or the filter line).
 
 use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
@@ -6,110 +6,108 @@ use ratatui::layout::Rect;
 
 use whosgot_core::schema::sanitize;
 
-use crate::app::{App, Focus};
+use crate::app::{App, Focus, Modal};
 use crate::state::{ViewMode, plural};
 use crate::theme::Role;
-use crate::views::sort_menu::{menu_size, render_menu};
+use crate::views::panel::{Line, draw_line, line_width, seg};
 use crate::views::{fit, put, width};
 
-const QUICK: [(char, &str); 6] = [
-    ('s', "stale"),
-    ('e', "exposed"),
-    ('o', "orphaned"),
-    ('c', "containers"),
-    ('m', "mine"),
-    ('0', "clear"),
-];
+const LEAD: &str = "  ";
 
-pub fn quick_size(area: Rect) -> Rect {
-    menu_size(area, QUICK.len(), 26)
+fn count(n: usize, what: &str, role: Role) -> Option<(String, Role)> {
+    (n > 0).then(|| seg(format!("{n} {what}"), role))
 }
 
-pub fn render_quick(app: &App, area: Rect, buf: &mut Buffer) {
-    let lines: Vec<(char, String)> = QUICK.iter().map(|(k, s)| (*k, (*s).to_string())).collect();
-    render_menu(app, quick_size(area), "Quick filter", &lines, buf);
+/// The marks that `x` takes, and the ones it leaves because they are not on screen.
+fn marked(app: &App) -> impl Iterator<Item = (String, Role)> {
+    let (taken, live) = (app.marks_shown().len(), app.marks_live());
+    count(taken, "marked", Role::Strong)
+        .into_iter()
+        .chain(count(live - taken, "marked not shown", Role::Strong))
 }
 
-fn every(app: &App) -> String {
-    if app.paused {
-        "paused".into()
+/// The totals, the last one the last to leave when the line is too narrow.
+fn totals(app: &App) -> Vec<(String, Role)> {
+    let c = &app.counts;
+    let mut v = Vec::new();
+    if !app.loaded {
+        v.push(seg("reading ports...", Role::Normal));
+    } else if app.filter.query.is_some() {
+        v.push(seg(
+            format!("{} of {} ports", c.shown, c.base),
+            Role::Strong,
+        ));
+        v.extend(marked(app));
+        v.push(seg(format!("filter: {}", app.filter.text), Role::Normal));
+        if c.hidden_matches > 0 {
+            let n = plural(c.hidden_matches, "hidden match", "hidden matches");
+            v.push(seg(n, Role::Normal));
+        }
     } else {
-        let d = app.opts.refresh;
-        if d.as_secs() == 0 {
-            format!("every {}ms", d.as_millis())
+        v.push(seg(plural(c.shown, "port", "ports"), Role::Strong));
+        v.extend(marked(app));
+        v.extend(count(c.stale, "stale", Role::Stale));
+        v.extend(count(c.exposed, "open to network", Role::Network));
+        if app.show_all {
+            v.push(seg("showing all", Role::Normal));
         } else {
-            format!("every {}s", d.as_secs())
+            v.extend(count(c.hidden, "hidden", Role::Normal));
         }
     }
+    v
+}
+
+/// What is unusual about this session: usually nothing.
+fn session(app: &App) -> Line {
+    let mut v: Line = Vec::new();
+    if let Some(label) = &app.host.wsl {
+        v.push(seg(format!("{label}  "), Role::Normal));
+    }
+    if app.paused {
+        v.push(seg("paused  ", Role::Warn));
+    }
+    if app.host.elevated {
+        v.push(seg("elevated  ", Role::Alert));
+    }
+    v
 }
 
 pub fn header(app: &App, buf: &mut Buffer, area: Rect) {
     let t = app.theme;
-    let c = &app.counts;
-    let mut parts: Vec<String> = Vec::new();
-    // The last part is the count of listeners open to the network.
-    let mut counts = false;
-    if !app.loaded {
-        parts.push("scanning...".into());
-    } else if app.filter.query.is_some() {
-        parts.push(format!("{} of {} listeners", c.shown, c.base));
-        if c.hidden_matches > 0 {
-            parts.push(plural(c.hidden_matches, "hidden match", "hidden matches"));
+    let right = session(app);
+    let room = (area.width as usize).saturating_sub(line_width(&right) + 1);
+    let mut parts = totals(app);
+    let whole = |p: &[(String, Role)]| {
+        let mut l: Line = vec![seg(format!("{LEAD}whosgot"), Role::Key)];
+        for (s, role) in p {
+            l.push(seg("   ", Role::Normal));
+            l.push(seg(s.clone(), *role));
         }
-        parts.push(format!("filter: {}", app.filter.text));
-    } else {
-        parts.push(plural(c.shown, "listener", "listeners"));
-        parts.push(if app.show_all {
-            "showing all".into()
-        } else {
-            format!("{} hidden", c.hidden)
-        });
-        parts.push(format!("{} stale", c.stale));
-        parts.push(format!("{} open to network", c.exposed));
-        counts = true;
-    }
-    let mut right = app.host.name.clone();
-    if let Some(label) = &app.host.wsl {
-        right.push_str(&format!("   {label}"));
-    }
-    let every = every(app);
-    let right_w = width(&right) + 3 + width(&every) + 1 + if app.host.elevated { 11 } else { 0 };
-    let room = (area.width as usize).saturating_sub(right_w + 1);
-    let join = |p: &[String]| format!(" whosgot   {}", p.join("   "));
-    if counts && width(&join(&parts)) > room {
-        parts.pop();
-        parts.push(format!("{} exposed", c.exposed));
-    }
-    while parts.len() > 1 && width(&join(&parts)) > room {
+        l
+    };
+    if app.loaded && app.filter.query.is_none() {
         // What others can reach is a safety fact, so it is the last count to go.
-        parts.remove(parts.len() - if counts { 2 } else { 1 });
+        let is_net = |p: &(String, Role)| p.1 == Role::Network;
+        if line_width(&whole(&parts)) > room {
+            parts.retain(|p| p.1 != Role::Normal);
+        }
+        if line_width(&whole(&parts)) > room
+            && let Some(p) = parts.iter_mut().find(|p| is_net(p))
+        {
+            p.0 = format!("{} on network", app.counts.exposed);
+        }
+        while parts.len() > 1 && line_width(&whole(&parts)) > room {
+            let at = parts.iter().rposition(|p| !is_net(p)).unwrap_or(0);
+            parts.remove(at);
+        }
     }
-    let left = join(&parts);
-    put(
-        buf,
-        0,
-        0,
-        &fit(&left, room, t.ellipsis()),
-        t.style(Role::Normal),
-        area.right(),
-    );
-    let x = area.width.saturating_sub(right_w as u16);
-    let mut x = put(buf, x, 0, &right, t.style(Role::Normal), area.right());
-    if app.host.elevated {
-        x = put(
-            buf,
-            x + 3,
-            0,
-            "elevated",
-            t.style(Role::Alert),
-            area.right(),
-        ) - 3;
-    }
-    put(buf, x + 3, 0, &every, t.style(Role::Normal), area.right());
+    draw_line(buf, 0, 0, &whole(&parts), room as u16, t);
+    let x = area.width.saturating_sub(line_width(&right) as u16);
+    draw_line(buf, x, 0, &right, area.right(), t);
 }
 
 /// A key (or keys) and what it does.
-type Hint = (&'static str, &'static str);
+type Hint = (&'static str, String);
 
 const GAP: usize = 3;
 
@@ -117,49 +115,68 @@ fn hint_w((key, label): &Hint) -> usize {
     width(key) + 1 + width(label)
 }
 
-/// The hints that fit `w`: the ones just before `? help` go first, `? help` itself never.
-fn fit_hints(mut v: Vec<Hint>, w: usize) -> Vec<Hint> {
-    while v.len() > 1 && v.iter().map(|h| hint_w(h) + GAP).sum::<usize>() - GAP + 1 > w {
-        // `? help` is second to last, until `q quit` after it is the only one left to drop.
-        v.remove(if v.len() > 2 { v.len() - 3 } else { 1 });
+/// The hints that fit `w`: the ones just before `? all keys` go first, that one never. In a
+/// question the last ones go first, `y` and `esc` never.
+fn fit_hints(mut v: Vec<Hint>, w: usize, question: bool) -> Vec<Hint> {
+    let all = |v: &[Hint]| LEAD.len() + v.iter().map(|h| hint_w(h) + GAP).sum::<usize>() - GAP;
+    while v.len() > 1 && all(&v) > w {
+        let at = if question {
+            v.iter().rposition(|h| !["y", "esc"].contains(&h.0))
+        } else {
+            Some(v.len() - 2)
+        };
+        let Some(at) = at else { break };
+        v.remove(at);
     }
     v
 }
 
 fn main_hints(app: &App) -> Vec<Hint> {
+    let hints = |v: &[(&'static str, &str)]| -> Vec<Hint> {
+        v.iter().map(|(k, s)| (*k, (*s).to_string())).collect()
+    };
+    match &app.modal {
+        Modal::None => {}
+        // The question's own keys, in its order.
+        Modal::Stop(d) => return d.keys_now(),
+        Modal::Elevate => return hints(&[("y", "restart"), ("esc", "cancel")]),
+        Modal::Help { .. } => return hints(&[("enter", "run it"), ("esc", "close")]),
+        Modal::Menu(..) => return hints(&[("enter", "choose"), ("esc", "close")]),
+    }
     if app.items.is_empty() {
-        return vec![("a", "show all"), ("?", "help"), ("q", "quit")];
-    }
-    if app.details_open && app.focus == Focus::Details {
-        return vec![
-            ("j k", "scroll"),
-            ("y", "copy"),
-            ("tab", "table"),
-            ("esc", "back"),
-            ("?", "help"),
+        return hints(&[
+            ("/", "find"),
+            ("a", "hidden"),
             ("q", "quit"),
-        ];
+            ("?", "all keys"),
+        ]);
     }
+    if app.focus == Focus::Details {
+        return hints(&[
+            ("j k", "scroll"),
+            ("tab", "back to the list"),
+            ("y", "copy"),
+            ("?", "all keys"),
+        ]);
+    }
+    let stop = crate::views::details::stop_label(app, "stop");
     vec![
-        ("/", "filter"),
-        ("x", "stop"),
-        ("enter", "details"),
+        ("/", "find".into()),
+        ("x", stop),
         if app.view == ViewMode::Flat {
-            ("o", "open")
+            ("o", "open".into())
         } else {
-            ("h/l", "fold")
+            ("h l", "fold".into())
         },
-        ("v", "view"),
-        ("s", "sort"),
-        ("a", "show all"),
-        ("?", "help"),
-        ("q", "quit"),
+        ("s", "sort".into()),
+        ("a", "hidden".into()),
+        ("?", "all keys".into()),
     ]
 }
 
 /// What the right end of the footer says next to the hints.
 fn note(app: &App) -> Option<(String, Role)> {
-    if app.items.is_empty() || (app.details_open && app.focus == Focus::Details) {
+    if app.items.is_empty() || app.focus == Focus::Details || !matches!(app.modal, Modal::None) {
         None
     } else if app.warnings > 0 {
         // Spec 9.5: a count of warn-level diagnostics.
@@ -176,14 +193,15 @@ fn note(app: &App) -> Option<(String, Role)> {
 /// The hints and the note of a footer `w` cells wide. The note gives way when only the
 /// first hints would be left beside it.
 fn hint_line(app: &App, w: usize) -> (Vec<Hint>, Option<(String, Role)>) {
+    let question = matches!(app.modal, Modal::Stop(_) | Modal::Elevate);
     if let Some(n) = note(app) {
         let room = w.saturating_sub(width(&n.0) + GAP);
-        let v = fit_hints(main_hints(app), room);
+        let v = fit_hints(main_hints(app), room, question);
         if v.len() >= 4 {
             return (v, Some(n));
         }
     }
-    (fit_hints(main_hints(app), w), None)
+    (fit_hints(main_hints(app), w, question), None)
 }
 
 pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
@@ -191,7 +209,7 @@ pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
     let y = area.height - 1;
     let w = area.width as usize;
     if app.filter.editing {
-        let text = format!(" /{}{}", app.filter.text, t.cursor_block());
+        let text = format!("{LEAD}/{}{}", app.filter.text, t.cursor_block());
         put(
             buf,
             0,
@@ -202,10 +220,7 @@ pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
         );
         let right = match &app.filter.error {
             Some(e) => (e.clone(), Role::Alert),
-            None => (
-                "enter keep   esc clear   tab complete   ctrl-u wipe".into(),
-                Role::Normal,
-            ),
+            None => ("enter keep   esc clear   tab complete".into(), Role::Normal),
         };
         let rw = width(&right.0);
         if rw + width(&text) + 2 <= w {
@@ -232,10 +247,10 @@ pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
         return;
     }
     let (hints, note) = hint_line(app, w);
-    let mut x = 1;
+    let mut x = LEAD.len() as u16;
     for (key, label) in hints {
         x = put(buf, x, y, key, t.style(Role::Key), area.right());
-        x = put(buf, x + 1, y, label, t.style(Role::Normal), area.right()) + GAP as u16;
+        x = put(buf, x + 1, y, &label, t.style(Role::Normal), area.right()) + GAP as u16;
     }
     if let Some((text, role)) = note {
         let x = (w - width(&text) - 1) as u16;
@@ -248,7 +263,7 @@ pub fn hint_key_at(app: &App, x: u16) -> Option<KeyCode> {
     if app.filter.editing || footer_msg(app).is_some() {
         return None;
     }
-    let mut col = 1;
+    let mut col = LEAD.len();
     for h in hint_line(app, app.size.0 as usize).0 {
         let end = col + hint_w(&h);
         if (col..end).contains(&(x as usize)) {
@@ -268,24 +283,27 @@ pub fn hint_key_at(app: &App, x: u16) -> Option<KeyCode> {
 
 fn footer_msg(app: &App) -> Option<(String, Role)> {
     if let Some((m, role, _)) = &app.status {
-        Some((format!(" {m}"), *role))
+        Some((format!("{LEAD}{m}"), *role))
     } else if let Some((id, s)) = app
         .rows
         .iter()
         .find_map(|(id, r)| r.stopping.map(|s| (id, s)))
     {
         let port = app.rows[id].doc.port;
-        Some((format!(" {}", stopping_text(port, &s, app.now)), Role::Warn))
+        Some((
+            format!("{LEAD}{}", stopping_text(port, &s, app.now)),
+            Role::Warn,
+        ))
     } else if let Some(e) = app.error.as_ref().filter(|_| !app.rows.is_empty()) {
         Some((
-            format!(" Could not refresh: {e}. Showing the last data."),
+            format!("{LEAD}Could not refresh: {e}. Showing the last data."),
             Role::Alert,
         ))
     } else {
         app.opts.config_error.as_ref().map(|e| {
             (
                 format!(
-                    " Config not used: {}. Defaults in use; stops are refused until it is fixed.",
+                    "{LEAD}Config not used: {}. Defaults in use; stops are refused until it is fixed.",
                     sanitize::text(e)
                 ),
                 Role::Alert,

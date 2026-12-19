@@ -183,11 +183,22 @@ impl H {
     }
 
     pub fn key(&mut self, c: char) -> Vec<Command> {
-        self.app.handle(key(KeyCode::Char(c)))
+        self.code(KeyCode::Char(c))
     }
 
+    /// A key, pressed on the screen as it was drawn.
     pub fn code(&mut self, c: KeyCode) -> Vec<Command> {
-        self.app.handle(key(c))
+        self.app.take_dirty();
+        let cmds = self.app.handle(key(c));
+        self.draw_question();
+        cmds
+    }
+
+    /// The loop draws after every event; what a question has shown decides what `y` does.
+    fn draw_question(&mut self) {
+        if self.app.dialog_open() {
+            self.app.take_dirty();
+        }
     }
 
     pub fn keys(&mut self, s: &str) -> Vec<Command> {
@@ -234,8 +245,11 @@ impl H {
     ) -> Vec<Command> {
         let plan = self.engine.plan_stop(&self.snap, ids, opts, caller);
         let seq = self.app.plan_seq();
-        self.app
-            .handle(Event::Planned(seq, plan, self.snap.clone()))
+        let cmds = self
+            .app
+            .handle(Event::Planned(seq, plan, self.snap.clone()));
+        self.draw_question();
+        cmds
     }
 
     /// Runs `x` and answers the plan request.
@@ -294,6 +308,15 @@ pub fn render_buf(app: &App, w: u16, h: u16) -> Buffer {
     t.backend().buffer().clone()
 }
 
+/// The screen line of the row or header under the cursor.
+pub fn cursor_line(h: &H) -> u16 {
+    let (w, height) = h.app.size();
+    let buf = render_buf(&h.app, w, height);
+    (0..height)
+        .find(|y| buf[(0, *y)].modifier.contains(Modifier::REVERSED))
+        .expect("a selected row")
+}
+
 pub fn buf_text(buf: &Buffer) -> String {
     let mut out = String::new();
     for y in 0..buf.area.height {
@@ -318,9 +341,12 @@ pub fn text(app: &App, w: u16, h: u16) -> String {
 type Look = (Option<Color>, Modifier);
 
 fn role_names(theme: Theme, fg: Color, modifier: Modifier) -> String {
-    const ALL: [(Role, &str); 13] = [
+    const ALL: [(Role, &str); 16] = [
         (Role::Normal, "normal"),
         (Role::Muted, "muted"),
+        (Role::Strong, "strong"),
+        (Role::Port, "port"),
+        (Role::Network, "network"),
         (Role::Selected, "selected"),
         (Role::Marked, "marked"),
         (Role::Warn, "warn"),

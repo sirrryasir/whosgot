@@ -1,0 +1,39 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "shop(120, 35).text()"
+---
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT        PORT  APP                 STARTED BY       UP  NOTE       │ 3100  Vite
+ ● docs-site      3100  Vite                VS Code      1h 16m             │ docs-site, branch main
+                                                                            │
+ ● shop           3000  web (container)     compose           -  network    │ ● In use. 1 connection open.
+ ●                3001  api (container)     compose           -  network    │
+ ○                5433  PostgreSQL 16       compose           -             │ open     http://localhost:3100
+ ●                9000  MinIO               compose           -  network    │ reach    this machine only, 127.0.0.1
+ ●                9001  MinIO               compose           -  network    │ by       VS Code, 1h 16m ago
+                                                                            │ process  node 50010
+ ● shop-ml        3211  Uvicorn             tmux         1h 16m  network    │ parents  code 2200
+                                                                            │ folder   ~/Dev/docs-site
+ ○ shop-web       3210  Next.js 16          Claude Code  1h 16m  orphan     │ command  node node_modules/.bin/vite
+ ● @fix-cart      3212  Next.js 16          Claude Code  1h 16m             │          --port 3100
+                                                                            │
+ ○ (no project)   3773  t3-server           systemd      1h 16m             │ x stop   o open   y copy   enter more
+ ○               46363  Vite                VS Code      1h 16m             │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+                                                                            │
+
+  / find   x stop   o open   s sort   a hidden   ? all keys

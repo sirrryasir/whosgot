@@ -2,29 +2,25 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: dump
 ---
- 1   0..100 muted
- 3  75..76  muted
- 4  75..76  muted
- 8   2..7   marked|alert|new|key
- 8  14..19  marked|alert|new|key
- 8  24..38  marked|alert|new|key
- 8  40..50  marked|alert|new|key
- 8  59..70  marked|alert|new|key
- 8  75..81  marked|alert|new|key
- 8  84..90  marked|alert|new|key
- 8  98..99  marked|alert|new|key
- 9   0..100 selected
-10  75..76  muted
-11  75..76  muted
-12  75..76  muted
-13  24..25  muted
-28   0..100 muted
-29   1..2   marked|alert|new|key
-29  12..13  marked|alert|new|key
-29  21..26  marked|alert|new|key
-29  37..38  marked|alert|new|key
-29  46..47  marked|alert|new|key
-29  55..56  marked|alert|new|key
-29  64..65  marked|alert|new|key
-29  77..78  marked|alert|new|key
-29  86..87  marked|alert|new|key
+ 0   0..9   strong|marked|alert|new|key
+ 0  12..20  strong|marked|alert|new|key
+ 0  23..31  strong|marked|alert|new|key
+ 3   3..12  strong|marked|alert|new|key
+ 5   3..7   strong|marked|alert|new|key
+ 7   1..2   muted
+11   3..10  strong|marked|alert|new|key
+13   1..2   muted
+13   3..11  strong|marked|alert|new|key
+14   0..100 strong|marked|alert|new|key
+16   0..100 selected
+17   1..2   muted
+20   0..100 muted
+21   1..16  strong|marked|alert|new|key
+23   1..3   muted
+23   3..29  strong|marked|alert|new|key
+29   2..3   strong|marked|alert|new|key
+29  11..12  strong|marked|alert|new|key
+29  29..30  strong|marked|alert|new|key
+29  38..39  strong|marked|alert|new|key
+29  47..48  strong|marked|alert|new|key
+29  58..59  strong|marked|alert|new|key

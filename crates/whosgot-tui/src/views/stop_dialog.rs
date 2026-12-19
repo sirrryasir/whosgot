@@ -1,17 +1,16 @@
-//! The stop confirmation (spec 4.5): the core's stop plan rendered as text. The text is built
+//! The stop question (spec 4.5), asked in the panel: the core's stop plan as text. The text is built
 //! once when the plan arrives and then frozen, so a refresh cannot change what `y` confirms.
 
 use std::collections::BTreeSet;
 
-use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
 use whosgot_core::model::{ListenerId, ProcKey, ServiceManager, ServiceUnit, Snapshot};
 use whosgot_core::schema::{redact, sanitize};
-use whosgot_core::stop::{Refusal, RefusalCode, StopOptions, StopPlan, StopUnit, UnitKind};
+use whosgot_core::stop::{Refusal, RefusalCode, StopOptions, StopPlan, StopUnit};
 
-use crate::state::{RowMap, app_label, duration, plural};
+use crate::state::{RowMap, app_label, duration, plural, starter_name};
 use crate::theme::{Role, Theme};
-use crate::views::{boxed, fit, put, width as width_of};
+use crate::views::panel::{Content, Line, flow, line, seg, wrap};
+use crate::views::{fit, width};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -24,8 +23,10 @@ pub enum Phase {
 pub struct DLine {
     pub text: String,
     pub role: Role,
-    /// Right-aligned note, such as `holds port 3210`.
+    /// Right-aligned note, such as `holds 3210`.
     pub right: Option<String>,
+    /// Says what will be stopped, or a warning about it: `y` waits until it was on screen.
+    pub names: bool,
 }
 
 impl DLine {
@@ -34,6 +35,14 @@ impl DLine {
             text: text.into(),
             role,
             right: None,
+            names: false,
+        }
+    }
+
+    fn names(text: impl Into<String>, role: Role) -> Self {
+        Self {
+            names: true,
+            ..Self::new(text, role)
         }
     }
 }
@@ -47,7 +56,7 @@ pub struct StopDialog {
     pub plan: Option<StopPlan>,
     pub title: String,
     pub lines: Vec<DLine>,
-    pub keys: String,
+    pub keys: Vec<(&'static str, String)>,
     pub all_refused: bool,
     pub has_compose: bool,
     pub can_elevate: bool,
@@ -58,23 +67,24 @@ pub struct StopDialog {
     /// The target changed since the dialog was shown; the user must confirm again.
     pub changed: bool,
     pub scroll: usize,
+    /// How many lines of the text were on screen, counted from the first without a hole.
+    pub seen: usize,
+    /// Lines that say what will be stopped were not on screen yet: `y` shows them.
+    pub unread: bool,
+    /// The last `y` since one that only scrolled: while it is held down it must not confirm.
+    pub y_at: Option<std::time::Instant>,
 }
 
 impl StopDialog {
     pub fn new(targets: Vec<ListenerId>, opts: StopOptions, seq: u64) -> Self {
-        let title = if targets.len() == 1 {
-            "Stop".to_string()
-        } else {
-            format!("Stop {} listeners", targets.len())
-        };
         Self {
             targets,
             opts,
             phase: Phase::Planning,
             plan: None,
-            title,
+            title: "Stop?".into(),
             lines: vec![DLine::new("Checking what a stop would do...", Role::Normal)],
-            keys: "n  cancel".into(),
+            keys: vec![("esc", "cancel".into())],
             all_refused: false,
             has_compose: false,
             can_elevate: false,
@@ -82,7 +92,29 @@ impl StopDialog {
             seq,
             changed: false,
             scroll: 0,
+            seen: 0,
+            unread: true,
+            y_at: None,
         }
+    }
+
+    /// The keys as they act now. The two labels of `y` are equally wide, so that what fits on
+    /// the screen does not depend on what was read.
+    pub fn keys_now(&self) -> Vec<(&'static str, String)> {
+        let mut keys = self.keys.clone();
+        if let Some(k) = keys.first_mut().filter(|_| self.must_read()) {
+            let more = if k.1 == "stop it" {
+                "read on"
+            } else {
+                "read more"
+            };
+            k.1 = more.into();
+        }
+        keys
+    }
+
+    pub fn must_read(&self) -> bool {
+        self.unread && !self.all_refused && self.plan.is_some()
     }
 }
 
@@ -184,7 +216,7 @@ fn tree(procs: &[ProcKey], ppid: impl Fn(&ProcKey) -> Option<u32>) -> Vec<(usize
 fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mut Vec<DLine>) {
     let row = cx.rows.get(&u.target.0);
     if multi {
-        out.push(DLine::new(format!("Port {}", u.port), Role::Accent));
+        out.push(DLine::names(format!("Port {}", u.port), Role::Accent));
     }
     // The reason comes first: on a small terminal the rest is below the fold.
     if let Some(r) = &u.refusal {
@@ -202,30 +234,23 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
     }
     if let Some(r) = row {
         let d = &r.doc;
-        let bind = d.binds.first().map_or_else(
-            || u.port.to_string(),
-            |b| format!("{}:{}", b.address, u.port),
-        );
         let proj = d
             .project
             .as_ref()
-            .map_or(String::new(), |p| format!("   {}", p.display_name));
-        out.push(DLine::new(
-            format!("{}{proj}   {bind}", app_label(d)),
-            Role::Normal,
+            .map_or(String::new(), |p| format!(" in {}", p.display_name));
+        out.push(DLine::names(
+            format!("{}{proj}", app_label(d)),
+            Role::Strong,
         ));
-        let who = d
-            .origin
-            .name
-            .clone()
-            .or_else(|| d.origin.id.clone())
-            .unwrap_or_else(|| d.origin.kind.clone());
-        let known = d.origin.id.is_some() || d.origin.name.is_some();
-        let mut s = match (d.uptime_secs, known) {
-            (Some(up), true) => format!("Started {} ago by {who}", duration(up)),
-            (Some(up), false) => format!("Started {} ago", duration(up)),
-            (None, true) => format!("Started by {who}"),
-            (None, false) => String::new(),
+        if let Some(b) = d.binds.first() {
+            let at = crate::views::details::host_port(&b.address, u.port);
+            out.push(DLine::new(format!("Listens on {at}."), Role::Normal));
+        }
+        let mut s = match (d.uptime_secs, starter_name(d)) {
+            (Some(up), Some(who)) => format!("Started {} ago by {who}", duration(up)),
+            (Some(up), None) => format!("Started {} ago", duration(up)),
+            (None, Some(who)) => format!("Started by {who}"),
+            (None, None) => String::new(),
         };
         if d.origin.session.as_ref().is_some_and(|x| !x.alive) {
             s.push_str(" (session ended)");
@@ -249,18 +274,22 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
         let name = d.map_or(c.id.0.chars().take(12).collect(), |c| c.name.clone());
         let image = d.map_or(String::new(), |c| format!(" ({})", c.image));
         let engine = d.map_or("the container engine".into(), |c| engine_name(&c.engine));
-        out.push(DLine::new(
-            format!(
-                "This stops container {}{image} through {engine}, timeout {}s.",
-                sanitize::text(&name),
-                cx.container_grace.as_secs()
-            ),
+        let name = sanitize::text(&name);
+        out.push(DLine::names(
+            if plan.options.force {
+                format!("Kills container {name}{image} at once through {engine}.")
+            } else {
+                format!(
+                    "Stops container {name}{image} through {engine}. It gets {}s to exit.",
+                    cx.container_grace.as_secs()
+                )
+            },
             Role::Normal,
         ));
     } else {
         out.push(DLine::new(
             format!(
-                "This signals {}:",
+                "Ends {}:",
                 plural(u.processes.len(), "process", "processes")
             ),
             Role::Normal,
@@ -279,7 +308,7 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
             } else {
                 format!("{}{} ", "  ".repeat(depth - 1), cx.theme.branch())
             };
-            let mut l = DLine::new(
+            let mut l = DLine::names(
                 format!(
                     "  {:>6}  {indent}{}",
                     k.pid,
@@ -288,35 +317,40 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
                 Role::Normal,
             );
             if u.holder == Some(k) || (u.holder.is_none() && last == Some(k)) {
-                l.right = Some(format!("holds port {}", u.port));
+                l.right = Some(format!("holds {}", u.port));
             }
             out.push(l);
         }
         out.push(DLine::new("", Role::Normal));
+        let (it, does) = if u.processes.len() == 1 {
+            ("it", "it does")
+        } else {
+            ("them", "they do")
+        };
         let how = if plan.options.force {
-            "SIGKILL now.".to_string()
+            format!("Forces {it} to end at once (SIGKILL).")
         } else {
             let sig = match plan.options.signal {
-                Some(whosgot_core::probe::Signal::Int) => "SIGINT",
-                Some(whosgot_core::probe::Signal::Hup) => "SIGHUP",
-                _ => "SIGTERM",
+                Some(whosgot_core::probe::Signal::Int) => " (SIGINT)",
+                Some(whosgot_core::probe::Signal::Hup) => " (SIGHUP)",
+                _ => "",
             };
             format!(
-                "{sig} now. SIGKILL after {}s for any that remain.",
+                "Asks {it} to exit first{sig}. Forces {it} only if {does} not react in {}s.",
                 plan.options.grace.as_secs()
             )
         };
         out.push(DLine::new(how, Role::Normal));
     }
     for w in &u.warnings {
-        out.push(DLine::new(sanitize::text(w), Role::Alert));
+        out.push(DLine::names(sanitize::text(w), Role::Alert));
     }
 }
 
 pub struct Built {
     pub title: String,
     pub lines: Vec<DLine>,
-    pub keys: String,
+    pub keys: Vec<(&'static str, String)>,
     pub all_refused: bool,
     pub has_compose: bool,
     pub can_elevate: bool,
@@ -355,7 +389,7 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
             t.push_str(&format!(" ({refused} refused)"));
         }
         // First, so it is on screen however long the list is.
-        let total = [DLine::new(t, Role::Accent), DLine::new("", Role::Normal)];
+        let total = [DLine::names(t, Role::Accent), DLine::new("", Role::Normal)];
         lines.splice(0..0, total);
     }
     let has_compose = run.iter().any(|u| {
@@ -382,10 +416,10 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
             })
         });
     let title = match (plan.units.as_slice(), all_refused) {
-        ([u], true) => format!("Cannot stop port {}", u.port),
-        ([u], false) => format!("Stop port {}", u.port),
-        (us, true) => format!("Cannot stop {} listeners", us.len()),
-        (us, false) => format!("Stop {} listeners", us.len()),
+        ([u], true) => format!("Cannot stop {}", u.port),
+        ([u], false) => format!("Stop {}?", u.port),
+        (us, true) => format!("Cannot stop these {}", us.len()),
+        (_, false) => format!("Stop {}?", plural(ports.len(), "port", "ports")),
     };
     let copy_cmd = plan
         .units
@@ -400,25 +434,43 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
                 .or(cx.snap.host.uid);
             sanitize::text(&whosgot_core::stop::stop_command(s, uid))
         });
+    if let (true, Some(c)) = (all_refused, &copy_cmd) {
+        lines.push(DLine::new(format!("Use: {c}"), Role::Normal));
+    }
+    let one = !multi && procs <= 1;
     let keys = if all_refused {
         let mut k = Vec::new();
         if can_elevate {
-            k.push("e  restart whosgot elevated".to_string());
+            k.push(("e", "restart whosgot elevated".to_string()));
         }
-        if let Some(c) = &copy_cmd {
-            k.push(format!("y  copy:  {c}"));
+        if copy_cmd.is_some() {
+            k.push(("y", "copy the command".into()));
         }
-        k.push("n  close".to_string());
-        k.join("\n")
+        k.push(("esc", "close".into()));
+        k
     } else {
-        let mut k = String::from("y stop    f force now");
-        if plan.units.iter().any(|u| u.kind != UnitKind::Container) {
-            k.push_str("    l listener only");
+        let it = if one { "it" } else { "them" };
+        let mut k = vec![("y", format!("stop {it}")), ("esc", format!("keep {it}"))];
+        k.push(if plan.options.force {
+            ("f", "ask first".into())
+        } else {
+            ("f", "force at once".into())
+        });
+        if plan.options.only_listener {
+            k.push(("l", "end the whole group".into()));
+        } else if procs > 1 || (multi && procs > 0) {
+            k.push(("l", "end only what holds the port".into()));
         }
         if has_compose {
-            k.push_str("    c compose project");
+            k.push((
+                "c",
+                if plan.options.compose {
+                    "only this container".into()
+                } else {
+                    "whole compose project".into()
+                },
+            ));
         }
-        k.push_str("    n cancel");
         k
     };
     Built {
@@ -432,127 +484,47 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
     }
 }
 
-fn dialog_width(area: Rect) -> u16 {
-    area.width.saturating_sub(4).clamp(36, 80).min(area.width)
-}
-
-/// Text lines wrapped to what fits at this dialog width. Lines that start with spaces (the
-/// process list) or carry a right-hand note are cut, not wrapped.
-pub fn wrap(s: &str, w: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for word in s.split(' ') {
-        if !cur.is_empty() && width_of(&cur) + 1 + width_of(word) > w {
-            out.push(std::mem::take(&mut cur));
-        }
-        if !cur.is_empty() {
-            cur.push(' ');
-        }
-        cur.push_str(word);
-    }
-    out.push(cur);
-    out
-}
-
-fn visual(d: &StopDialog, text_w: usize) -> Vec<DLine> {
-    let mut out = Vec::new();
-    for l in &d.lines {
-        if l.right.is_some() || l.text.starts_with(' ') || width_of(&l.text) <= text_w {
-            out.push(l.clone());
-        } else {
-            out.extend(
-                wrap(&l.text, text_w)
-                    .into_iter()
-                    .map(|t| DLine::new(t, l.role)),
-            );
-        }
-    }
-    out
-}
-
-pub fn size(d: &StopDialog, area: Rect) -> Rect {
-    let w = dialog_width(area);
-    let n = visual(d, w.saturating_sub(6) as usize).len() as u16;
-    let k = d.keys.lines().count().max(1) as u16;
-    let body = (n + 5 + k).min(area.height.saturating_sub(2).max(5));
-    centred(area, w, body)
-}
-
-pub fn centred(area: Rect, w: u16, h: u16) -> Rect {
-    let w = w.min(area.width);
-    let h = h.min(area.height);
-    Rect::new(
-        area.x + (area.width - w) / 2,
-        area.y + (area.height - h) / 2,
-        w,
-        h,
-    )
-}
-
-pub fn render(d: &StopDialog, area: Rect, buf: &mut Buffer, theme: Theme) {
-    let r = size(d, area);
-    let inner = boxed(buf, r, &d.title, theme);
-    let width = inner.width as usize;
-    let top = inner.y + 1;
-    let key_lines: Vec<&str> = d.keys.lines().collect();
-    let room = inner
-        .height
-        .saturating_sub(3 + key_lines.len().max(1) as u16) as usize;
+/// The question as panel text `w` wide. Lines that start with spaces (the process list) or
+/// carry a right-hand note are cut, so each process keeps one line; other lines wrap.
+pub fn content(d: &StopDialog, w: usize, t: Theme) -> Content {
+    let mut text: Vec<Line> = vec![Vec::new()];
+    let warn = "This changed since you were asked. Check it and confirm again.";
     if d.changed {
-        put(
-            buf,
-            inner.x + 2,
-            inner.y,
-            &fit(
-                "The target changed. Check this and confirm again.",
-                width.saturating_sub(2),
-                theme.ellipsis(),
-            ),
-            theme.style(Role::Warn),
-            inner.right(),
-        );
+        text.extend(wrap(warn, w).into_iter().map(|s| line(s, Role::Warn)));
+        text.push(Vec::new());
     }
-    let lines = visual(d, width.saturating_sub(4));
-    for (y, l) in (top..).zip(lines.iter().skip(d.scroll).take(room)) {
-        let right_w = l.right.as_ref().map_or(0, |s| width_of(s) + 2);
-        let text = fit(&l.text, width.saturating_sub(4 + right_w), theme.ellipsis());
-        put(
-            buf,
-            inner.x + 2,
-            y,
-            &text,
-            theme.style(l.role),
-            inner.right(),
-        );
-        if let Some(rt) = &l.right {
-            let x = inner.right().saturating_sub(width_of(rt) as u16 + 2);
-            put(buf, x, y, rt, theme.style(Role::Normal), inner.right());
+    let mut must_see = 0;
+    for l in &d.lines {
+        if let Some(note) = &l.right {
+            let room = w.saturating_sub(width(note) + 2);
+            let s = fit(&l.text, room, t.ellipsis());
+            let pad = room.saturating_sub(width(&s)) + 2;
+            text.push(line(format!("{s}{}{note}", " ".repeat(pad)), l.role));
+        } else if l.text.starts_with(' ') {
+            text.push(line(l.text.clone(), l.role));
+        } else {
+            text.extend(wrap(&l.text, w).into_iter().map(|s| line(s, l.role)));
+        }
+        if l.names {
+            must_see = text.len();
         }
     }
-    if lines.len() > room + d.scroll {
-        put(
-            buf,
-            inner.right().saturating_sub(12),
-            inner
-                .bottom()
-                .saturating_sub(2 + key_lines.len().max(1) as u16),
-            "j k scroll",
-            theme.style(Role::Normal),
-            inner.right(),
-        );
+    let mut keys = flow(&d.keys_now(), w);
+    // The key that stops has the colour of the question.
+    if let Some(first) = keys.first_mut().and_then(|l| l.first_mut())
+        && !d.all_refused
+        && !d.must_read()
+        && d.plan.is_some()
+    {
+        *first = seg(first.0.clone(), Role::Alert);
     }
-    let first_key_y = inner
-        .bottom()
-        .saturating_sub(1 + key_lines.len().max(1) as u16);
-    for (y, k) in (first_key_y..).zip(&key_lines) {
-        put(
-            buf,
-            inner.x + 2,
-            y,
-            &fit(k, width.saturating_sub(2), theme.ellipsis()),
-            theme.style(Role::Normal),
-            inner.right(),
-        );
+    Content {
+        head: vec![line(d.title.clone(), Role::Alert)],
+        text,
+        keys,
+        scroll: d.scroll,
+        must_see,
+        ..Content::default()
     }
 }
 

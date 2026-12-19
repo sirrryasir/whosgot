@@ -2,8 +2,8 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: "text(&app, 100, 30)"
 ---
- whosgot   scanning...                                                                     every 2s
-────────────────────────────────────────────────────────────────────────────────────────────────────
+  whosgot   reading ports...
+
 
 
 
@@ -30,5 +30,5 @@ expression: "text(&app, 100, 30)"
 
 
 
-────────────────────────────────────────────────────────────────────────────────────────────────────
- a show all   ? help   q quit
+
+  / find   a hidden   q quit   ? all keys

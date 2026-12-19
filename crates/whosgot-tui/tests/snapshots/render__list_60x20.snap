@@ -1,0 +1,24 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "shop(60, 20).text()"
+---
+  whosgot   11 ports   5 open to network   5 hidden
+
+   PROJECT        PORT  APP                     UP  NOTE
+ ● docs-site      3100  Vite                1h 16m
+
+ ● shop           3000  web (container)          -  network
+ ●                3001  api (container)          -  network
+ ○                5433  PostgreSQL 16            -
+ ●                9000  MinIO                    -  network
+ ●                9001  MinIO                    -  network
+
+ ● shop-ml        3211  Uvicorn             1h 16m  network
+
+─────────────────────────────────── 6 more: tab, then j k ──
+ 3100  Vite
+ docs-site, branch main
+ ● In use. 1 connection open.
+ open     http://localhost:3100
+
+  / find   x stop   o open   s sort   a hidden   ? all keys
