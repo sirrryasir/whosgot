@@ -1,5 +1,0 @@
----
-source: crates/devports/tests/cli.rs
-expression: o.stderr
----
-1 stale listener. Stop it with: devports stale --kill

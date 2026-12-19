@@ -10,17 +10,17 @@
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
-    cargo test -p devports-sys --features real-os
+    cargo test -p whosgot-sys --features real-os
 - name: Generate man page and completions
   shell: bash
   run: |
     set -euo pipefail
     out=target/dist-extra
     mkdir -p "$out/completions"
-    cargo run -q -p devports -- man > "$out/devports.1"
-    cargo run -q -p devports -- completions bash > "$out/completions/devports.bash"
-    cargo run -q -p devports -- completions zsh > "$out/completions/_devports"
-    cargo run -q -p devports -- completions fish > "$out/completions/devports.fish"
-    cargo run -q -p devports -- completions powershell > "$out/completions/_devports.ps1"
-    cargo run -q -p devports -- completions elvish > "$out/completions/devports.elv"
-    cargo run -q -p devports -- completions nushell > "$out/completions/devports.nu"
+    cargo run -q -p whosgot -- man > "$out/whosgot.1"
+    cargo run -q -p whosgot -- completions bash > "$out/completions/whosgot.bash"
+    cargo run -q -p whosgot -- completions zsh > "$out/completions/_whosgot"
+    cargo run -q -p whosgot -- completions fish > "$out/completions/whosgot.fish"
+    cargo run -q -p whosgot -- completions powershell > "$out/completions/_whosgot.ps1"
+    cargo run -q -p whosgot -- completions elvish > "$out/completions/whosgot.elv"
+    cargo run -q -p whosgot -- completions nushell > "$out/completions/whosgot.nu"

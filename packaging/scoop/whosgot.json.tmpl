@@ -1,0 +1,30 @@
+{
+    "version": "@VERSION@",
+    "description": "See what holds your local dev ports, and stop it safely",
+    "homepage": "@REPOSITORY@",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "@REPOSITORY@/releases/download/v@VERSION@/whosgot-x86_64-pc-windows-msvc.zip",
+            "hash": "@SHA256_X86_64@"
+        },
+        "arm64": {
+            "url": "@REPOSITORY@/releases/download/v@VERSION@/whosgot-aarch64-pc-windows-msvc.zip",
+            "hash": "@SHA256_AARCH64@"
+        }
+    },
+    "bin": "whosgot.exe",
+    "checkver": {
+        "github": "@REPOSITORY@"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "@REPOSITORY@/releases/download/v$version/whosgot-x86_64-pc-windows-msvc.zip"
+            },
+            "arm64": {
+                "url": "@REPOSITORY@/releases/download/v$version/whosgot-aarch64-pc-windows-msvc.zip"
+            }
+        }
+    }
+}

@@ -1,0 +1,16 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: o.stdout
+---
+PORT    BIND    PROJECT      APP                         ORIGIN          UP       STATE     CONN   PID
+3000    all !   -            web (container)             compose         -        unknown      0   -
+3001    all !   -            api (container)             compose         -        unknown      0   -
+3100    local   shop-web     Vite                        vscode          1h 16m   active       1   50010
+3210    local   shop-web     Next.js 16                  claude-code †   1h 16m   stale        0   47001
+3211    all !   shop-api     Uvicorn                     tmux            1h 16m   unknown      0   51000
+3212    local   shop-web     Next.js 16                  claude-code     1h 16m   active       3   48811
+3773    local   -            t3-server                   systemd         1h 16m   unknown      0   2400
+5433    local   -            PostgreSQL 16 (container)   compose         -        unknown      0   -
+9000    all !   -            MinIO (container)           compose         -        unknown      0   -
+9001    all !   -            MinIO (container)           compose         -        unknown      0   -
+46363   local   shop-admin   Vite 7                      vscode          1h 16m   unknown      0   50020

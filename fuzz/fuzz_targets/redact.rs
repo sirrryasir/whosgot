@@ -2,7 +2,7 @@
 //! never panic, and it keeps one output word per input word.
 #![no_main]
 
-use devports_core::schema::redact;
+use whosgot_core::schema::redact;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

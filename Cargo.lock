@@ -702,120 +702,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "devports"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "assert_cmd",
- "clap",
- "clap_complete",
- "clap_complete_nushell",
- "clap_mangen",
- "devports",
- "devports-containers",
- "devports-core",
- "devports-mcp",
- "devports-sys",
- "devports-tui",
- "humantime",
- "insta",
- "jsonschema",
- "libc",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "toml",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "devports-containers"
-version = "0.1.0"
-dependencies = [
- "bollard",
- "devports-core",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "devports-core"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "devports-core",
- "directories",
- "humantime",
- "humantime-serde",
- "insta",
- "jsonschema",
- "proptest",
- "regex",
- "schemars",
- "serde",
- "serde_ignored",
- "serde_json",
- "tempfile",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "devports-mcp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "devports-core",
- "humantime",
- "rmcp",
- "schemars",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "devports-sys"
-version = "0.1.0"
-dependencies = [
- "devports-core",
- "libc",
- "libproc",
- "listeners",
- "rustix",
- "sysinfo",
- "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "devports-testbed"
-version = "0.1.0"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "devports-tui"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossterm",
- "devports-core",
- "humantime",
- "insta",
- "libc",
- "ratatui",
- "unicode-width",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "difflib"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3213,6 +3099,120 @@ dependencies = [
 ]
 
 [[package]]
+name = "whosgot"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assert_cmd",
+ "clap",
+ "clap_complete",
+ "clap_complete_nushell",
+ "clap_mangen",
+ "humantime",
+ "insta",
+ "jsonschema",
+ "libc",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+ "whosgot",
+ "whosgot-containers",
+ "whosgot-core",
+ "whosgot-mcp",
+ "whosgot-sys",
+ "whosgot-tui",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "whosgot-containers"
+version = "0.1.0"
+dependencies = [
+ "bollard",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "whosgot-core",
+]
+
+[[package]]
+name = "whosgot-core"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "directories",
+ "humantime",
+ "humantime-serde",
+ "insta",
+ "jsonschema",
+ "proptest",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_ignored",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "whosgot-core",
+]
+
+[[package]]
+name = "whosgot-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "humantime",
+ "rmcp",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "whosgot-core",
+]
+
+[[package]]
+name = "whosgot-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libproc",
+ "listeners",
+ "rustix",
+ "sysinfo",
+ "tempfile",
+ "whosgot-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "whosgot-testbed"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "whosgot-tui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossterm",
+ "humantime",
+ "insta",
+ "libc",
+ "ratatui",
+ "unicode-width",
+ "whosgot-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "winapi"
 version = "0.3.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3475,7 +3475,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.1.0"
 dependencies = [
- "devports-core",
+ "whosgot-core",
 ]
 
 [[package]]

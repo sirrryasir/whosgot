@@ -1,0 +1,5 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: o.stderr
+---
+1 stale listener. Stop it with: whosgot stale --kill

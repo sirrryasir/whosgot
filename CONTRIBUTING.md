@@ -1,4 +1,4 @@
-# Contributing to devports
+# Contributing to whosgot
 
 ## Setup
 
@@ -14,11 +14,11 @@ All three must pass before every commit. CI runs the same gate on Linux, macOS a
 
 | Path | What it holds |
 |---|---|
-| `crates/devports-core` | The model, enrichers, rules, stop planning, JSON schema. No OS calls and no async runtime. |
-| `crates/devports-sys` | OS probes and actuators (Linux, macOS, Windows). |
-| `crates/devports-containers` | Docker and Podman through the engine API. |
-| `crates/devports-tui`, `crates/devports-mcp` | The terminal UI and the MCP server. They depend on core only. |
-| `crates/devports` | The binary and CLI. The only crate that depends on `sys` and `containers`. |
+| `crates/whosgot-core` | The model, enrichers, rules, stop planning, JSON schema. No OS calls and no async runtime. |
+| `crates/whosgot-sys` | OS probes and actuators (Linux, macOS, Windows). |
+| `crates/whosgot-containers` | Docker and Podman through the engine API. |
+| `crates/whosgot-tui`, `crates/whosgot-mcp` | The terminal UI and the MCP server. They depend on core only. |
+| `crates/whosgot` | The binary and CLI. The only crate that depends on `sys` and `containers`. |
 | `rules/` | Built-in framework, origin and protected-process rules, as TOML. |
 | `fixtures/scenarios/` | Recorded machine states for the fake probe. `fixtures/golden/` holds the expected JSON for each. |
 | `schema/` | The generated JSON Schema. Regenerate it with `cargo xtask schema`. |
@@ -37,11 +37,11 @@ All three must pass before every commit. CI runs the same gate on Linux, macOS a
 
 Test at the seams. The `Probe` and `Actuator` traits have fakes, and scenarios in `fixtures/scenarios/` describe whole machines. Do not test private internals.
 
-- To add a scenario, write a `.toml` file in `fixtures/scenarios/`, add its name to `SCENARIOS` and a `golden_*` test in `crates/devports-core/tests/golden.rs`, then run the tests.
+- To add a scenario, write a `.toml` file in `fixtures/scenarios/`, add its name to `SCENARIOS` and a `golden_*` test in `crates/whosgot-core/tests/golden.rs`, then run the tests.
 - Snapshots use `insta`. When one changes, read the diff with `cargo insta review` and accept it only if the change is intended. If you change a type that appears in the schema, run `cargo xtask schema` too.
-- Real-OS tests spawn listeners and signal processes: `cargo test -p devports-sys --features real-os`.
-- Docker tests need a running engine: `cargo test -p devports-containers --features real-docker`.
-- Rust code for another OS can be checked on your machine with `cargo check --workspace --exclude devports --target x86_64-pc-windows-msvc` (and `aarch64-apple-darwin`) after `rustup target add`. The `devports` binary crate needs the target's C toolchain for `ring`, so CI builds it natively on each OS instead.
+- Real-OS tests spawn listeners and signal processes: `cargo test -p whosgot-sys --features real-os`.
+- Docker tests need a running engine: `cargo test -p whosgot-containers --features real-docker`.
+- Rust code for another OS can be checked on your machine with `cargo check --workspace --exclude whosgot --target x86_64-pc-windows-msvc` (and `aarch64-apple-darwin`) after `rustup target add`. The `whosgot` binary crate needs the target's C toolchain for `ring`, so CI builds it natively on each OS instead.
 
 ## Releases
 

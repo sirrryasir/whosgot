@@ -73,7 +73,7 @@ jobs:
         run: cargo test --workspace --no-fail-fast
       # Spawns real listeners and stops real processes the tests start (Linux, macOS, Windows).
       - name: Real-OS tests
-        run: cargo test -p devports-sys --features real-os --no-fail-fast
+        run: cargo test -p whosgot-sys --features real-os --no-fail-fast
 
   docker:
     name: Docker integration
@@ -84,7 +84,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: docker pull nginx:alpine
-      - run: cargo test -p devports-containers --features real-docker
+      - run: cargo test -p whosgot-containers --features real-docker
 
   msrv:
     name: MSRV
@@ -158,15 +158,15 @@ jobs:
           # Build on the distro's own file system, not on the Windows drive.
           cp -r . "$HOME/src" && cd "$HOME/src"
           cargo test --workspace
-          cargo test -p devports-sys --features real-os
+          cargo test -p whosgot-sys --features real-os
           # The host info must say WSL2.
-          cargo run -q -p devports -- ls --json | grep -q '"version": *2'
+          cargo run -q -p whosgot -- ls --json | grep -q '"version": *2'
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Windows sees a listener started in WSL2
         shell: pwsh
         run: |
-          cargo build -p devports
+          cargo build -p whosgot
           # The server stays in the foreground of a wsl.exe that lives for the whole step: a
           # background job started from a wsl.exe that exits may be ended with its session.
           Start-Process wsl.exe -ArgumentList '-d', 'Ubuntu-24.04', '--', 'python3', '-m', 'http.server', '18765'
@@ -178,5 +178,5 @@ jobs:
           }
           netstat -ano | Select-String ':18765 '
           if (-not $up) { Write-Error 'The WSL2 listener never reached Windows localhost.'; exit 1 }
-          ./target/debug/devports.exe who 18765 --json
+          ./target/debug/whosgot.exe who 18765 --json
           if ($LASTEXITCODE -ne 0) { exit 1 }

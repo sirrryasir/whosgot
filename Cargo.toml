@@ -7,10 +7,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"
-repository = "https://github.com/devports/devports"
+repository = "https://github.com/sirrryasir/whosgot"
 
 [workspace.dependencies]
-devports-core = { path = "crates/devports-core" }
+whosgot-core = { path = "crates/whosgot-core" }
 humantime = "2"
 humantime-serde = "1.1"
 directories = "6"

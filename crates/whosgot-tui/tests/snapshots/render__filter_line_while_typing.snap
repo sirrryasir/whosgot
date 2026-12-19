@@ -1,0 +1,34 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+ whosgot   0 of 11 listeners   filter: origin:claude is:stale                     laptop   every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+
+                No listeners match `origin:claude is:stale`. esc clears the filter.
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ /origin:claude is:stale█                       enter keep   esc clear   tab complete   ctrl-u wipe

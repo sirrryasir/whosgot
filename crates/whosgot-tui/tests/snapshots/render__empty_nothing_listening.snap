@@ -1,0 +1,34 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+ whosgot   0 listeners   0 hidden   0 stale   0 exposed                            quiet   every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+
+                                   No dev servers are listening.
+
+                     Waiting for new listeners. They appear here as they start.
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ a show all   ? help   q quit

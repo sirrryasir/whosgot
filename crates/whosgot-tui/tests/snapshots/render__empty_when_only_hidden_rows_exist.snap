@@ -1,0 +1,34 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+ whosgot   0 listeners   16 hidden   0 stale   0 exposed                          laptop   every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
+
+
+
+
+
+
+                                   No dev servers are listening.
+
+                         16 system and tool-internal listeners are hidden.
+                                       Press a to show them.
+
+                     Waiting for new listeners. They appear here as they start.
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ a show all   ? help   q quit

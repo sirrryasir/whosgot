@@ -1,0 +1,5 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "flat(39, 7).text()"
+---
+Terminal too small (need 40x8)

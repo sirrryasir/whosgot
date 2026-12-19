@@ -1,0 +1,65 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "format!(\"{grouped}\\n{dialog}\")"
+---
+ whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+----------------------------------------------------------------------------------------------------
+     PORT^     BIND     APP                         ORIGIN         UP       STATE    CONN  USER
+ - docs-site   ~/Dev/docs-site   main                                                    1 listener
+     3100      local    Vite                        vscode         1h 16m   active       1 dev
+ - shop   ~/Dev/shop   compose project, 4 containers                                    5 listeners
+     3000      all !    web (container)             compose        -                     0 root
+     3001      all !    api (container)             compose        -                     0 root
+     5433      local    PostgreSQL 16 (container)   compose        -                     0 root
+     9000      all !    MinIO (container)           compose        -                     0 root
+     9001      all !    MinIO (container)           compose        -                     0 root
+ - shop-ml   ~/Dev/shop/ml   main                                                        1 listener
+     3211      all !    Uvicorn                     tmux           1h 16m                0 dev
+ - shop-web   ~/Dev/shop/web   main, 1 worktree                                         2 listeners
+ >   3210      local    Next.js 16                  claude-code ~  1h 16m                0 dev
+     3212      local    Next.js 16 @fix-cart        claude-code    1h 16m   active       3 dev
+ - (no project)   2 shown, 5 hidden                                                     2 listeners
+     3773      local    t3-server                   systemd        1h 16m                0 dev
+     46363     local    Vite                        vscode         1h 16m                0 dev
+
+
+
+
+
+
+
+
+
+----------------------------------------------------------------------------------------------------
+ / filter   x stop   enter details   h/l fold   v view   s sort   a show all   ? help   q quit
+
+ whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+----------------------------------------------------------------------------------------------------
+   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
+   3000      all !    shop          web (container) compose        -                     0 root
+   3001      all !    shop          api (container) compose        -                     0 root
+   3100      local    docs-site     Vite            vscode         1h 16m   active       1 dev
+ > 3210      local    shop-web      Next.js 16      claude-code ~  1h 16m                0 dev
+   3211      all !    shop-ml       Uvicorn         tmux           1h 16m                0 dev
+   3212   +- Stop port 3210 -------------------------------------------------------------+ dev
+   3773   |                                                                              | dev
+   5433   |  Next.js 16   shop-web   127.0.0.1:3210                                      | root
+   9000   |  Started 1h 16m ago by Claude Code (session ended).                          | root
+   9001   |                                                                              | root
+   46363  |  This signals 1 process:                                                     | dev
+          |     47001  node node_modules/.bin/next dev -p 3210          holds port 3210  |
+          |                                                                              |
+          |  SIGTERM now. SIGKILL after 5s for any that remain.                          |
+          |                                                                              |
+          |  y stop    f force now    l listener only    n cancel                        |
+          |                                                                              |
+          +------------------------------------------------------------------------------+
+
+
+
+
+
+
+
+----------------------------------------------------------------------------------------------------
+ / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit

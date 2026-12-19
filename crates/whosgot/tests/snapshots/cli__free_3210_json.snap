@@ -1,0 +1,77 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: v
+---
+{
+  "generated_at": "[time]",
+  "plan": {
+    "expires_at": "[time]",
+    "id": "[id]",
+    "units": [
+      {
+        "container": null,
+        "listener_ids": [
+          "tcp:3210:47001:1796700500"
+        ],
+        "method": "process-group",
+        "ports": [
+          3210
+        ],
+        "processes": [
+          {
+            "cmdline": [
+              "node",
+              "node_modules/.bin/next",
+              "dev",
+              "-p",
+              "3210"
+            ],
+            "name": "next-server",
+            "pid": 47001,
+            "role": "listener"
+          }
+        ],
+        "refusal": null,
+        "steps": [
+          {
+            "action": "signal",
+            "secs": null,
+            "signal": "TERM"
+          },
+          {
+            "action": "wait",
+            "secs": 5,
+            "signal": null
+          },
+          {
+            "action": "signal",
+            "secs": null,
+            "signal": "KILL"
+          }
+        ],
+        "warnings": []
+      }
+    ]
+  },
+  "report": {
+    "duration_ms": "[ms]",
+    "ok": true,
+    "units": [
+      {
+        "forced": false,
+        "message": null,
+        "port_free": true,
+        "ports": [
+          3210
+        ],
+        "result": "stopped",
+        "survivors": []
+      }
+    ]
+  },
+  "schema": "whosgot/v1",
+  "tool": {
+    "name": "whosgot",
+    "version": "0.1.0"
+  }
+}

@@ -1,12 +1,12 @@
 ---
-source: crates/devports-core/tests/golden.rs
+source: crates/whosgot-core/tests/golden.rs
 expression: doc(name)
 ---
 {
-  "schema": "devports/v1",
+  "schema": "whosgot/v1",
   "generated_at": "[taken_at]",
   "tool": {
-    "name": "devports",
+    "name": "whosgot",
     "version": "0.1.0"
   },
   "host": {

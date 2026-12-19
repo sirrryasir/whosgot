@@ -1,6 +1,6 @@
-# devports
+# whosgot
 
-devports shows what is listening on your machine's ports, who started it, and lets you stop it safely. It is one binary with three faces: a terminal UI (`devports`), a scriptable CLI (`devports ls`, `--json`), and an MCP server for coding agents (`devports mcp`). It runs on Linux, macOS and Windows.
+whosgot shows what is listening on your machine's ports, who started it, and lets you stop it safely. It is one binary with three faces: a terminal UI (`whosgot`), a scriptable CLI (`whosgot ls`, `--json`), and an MCP server for coding agents (`whosgot mcp`). It runs on Linux, macOS and Windows.
 
 It is made for the moment a dev server says `address already in use`. It tells you which process holds the port, which project and tool started it (Next.js in `shop-web`, launched by Claude Code, for example), whether it is still being used, and who on the network can reach it.
 
@@ -9,7 +9,7 @@ It is made for the moment a dev server says `address already in use`. It tells y
 This is the terminal UI against the bundled `laptop` test scenario, a fake machine, so the output is the same every time:
 
 ```text
- devports   11 listeners   5 hidden   0 stale   5 exposed                         laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
    PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
  > 3000      all !    -             web (container) compose        -                     0 root
@@ -26,24 +26,24 @@ This is the terminal UI against the bundled `laptop` test scenario, a fake machi
  / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
 ```
 
-`all !` means the port accepts connections from other machines. `local` means loopback only. The project column shows `-` in this capture, which is taken from the TUI test fixture. The `devports ls` output below, run from the repository root, fills it in.
+`all !` means the port accepts connections from other machines. `local` means loopback only. The project column shows `-` in this capture, which is taken from the TUI test fixture. The `whosgot ls` output below, run from the repository root, fills it in.
 
 ## Install
 
-Release builds are published on the [releases page](https://github.com/devports/devports/releases) once the first version is tagged.
+Release builds are published on the [releases page](https://github.com/sirrryasir/whosgot/releases) once the first version is tagged.
 
 ```sh
 # Linux and macOS
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/devports/devports/releases/latest/download/devports-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.sh | sh
 
 # Windows (PowerShell)
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/devports/devports/releases/latest/download/devports-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.ps1 | iex"
 
 # Homebrew
-brew install devports/tap/devports
+brew install sirrryasir/tap/whosgot
 
 # Nix
-nix run github:devports/devports
+nix run github:sirrryasir/whosgot
 ```
 
 Windows users can also take the `.msi` from the release. Scoop, winget and AUR packages are planned from the same release; see `packaging/`.
@@ -51,17 +51,17 @@ Windows users can also take the `.msi` from the release. Scoop, winget and AUR p
 To build from source you need Rust 1.95 or newer:
 
 ```sh
-git clone https://github.com/devports/devports
-cd devports
-cargo install --path crates/devports
+git clone https://github.com/sirrryasir/whosgot
+cd whosgot
+cargo install --path crates/whosgot
 ```
 
 ## Command line
 
-Every command takes `--json` for machine output with a stable schema (`devports schema` prints it).
+Every command takes `--json` for machine output with a stable schema (`whosgot schema` prints it).
 
 ```text
-$ devports ls
+$ whosgot ls
 PORT    BIND    PROJECT      APP                         ORIGIN          UP       STATE     CONN   PID
 3100    local   shop-web     Vite                        vscode          1h 16m   active       1   50010
 3210    local   shop-web     Next.js 16                  claude-code †   1h 16m   unknown      0   47001
@@ -70,7 +70,7 @@ PORT    BIND    PROJECT      APP                         ORIGIN          UP     
 ...
 11 listeners. 5 hidden (use --all). 5 reachable beyond this machine (!).
 
-$ devports who 3212
+$ whosgot who 3212
 3212/tcp  Next.js 16.0.3  shop-web  active
   URL        http://localhost:3212
   Bind       127.0.0.1:3212 (loopback only)
@@ -80,9 +80,9 @@ $ devports who 3212
   Project    fixtures/projects/shop/.worktrees/fix-cart/web
   Origin     Claude Code, session running (ancestor claude (pid 48102)), confidence high
   Activity   3 connections, idle 0s
-  Stop       devports free 3212   (signals 3 processes: 48790, 48801, 48811)
+  Stop       whosgot free 3212   (signals 3 processes: 48790, 48801, 48811)
 
-$ devports free 3212 --dry-run
+$ whosgot free 3212 --dry-run
 Port 3212: Next.js 16, project shop-web, started 1h 16m ago by Claude Code.
 This signals 3 processes:
   48790  npm run dev
@@ -91,29 +91,29 @@ This signals 3 processes:
 SIGTERM now, SIGKILL after 5s for any that remain.
 ```
 
-Other commands: `stale` lists idle listeners with the reasons, `wait` blocks until a port is listening, `find-free` prints a free port, `kill` stops listeners chosen by a filter, `open` opens a listener's URL, `doctor` reports what devports can and cannot see on this machine, `config` shows and checks the config, and `completions` and `man` print shell completions and the man page.
+Other commands: `stale` lists idle listeners with the reasons, `wait` blocks until a port is listening, `find-free` prints a free port, `kill` stops listeners chosen by a filter, `open` opens a listener's URL, `doctor` reports what whosgot can and cannot see on this machine, `config` shows and checks the config, and `completions` and `man` print shell completions and the man page.
 
 The sample output above comes from the fake probe. To try it without touching your own machine, build with the `fake-probe` feature and point the hidden `--scenario` flag at a file from `fixtures/scenarios/`:
 
 ```sh
-cargo run -p devports --features fake-probe -- --scenario fixtures/scenarios/laptop.toml ls
+cargo run -p whosgot --features fake-probe -- --scenario fixtures/scenarios/laptop.toml ls
 ```
 
 ## MCP server for coding agents
 
-`devports mcp` speaks the Model Context Protocol over stdio. In Claude Code:
+`whosgot mcp` speaks the Model Context Protocol over stdio. In Claude Code:
 
 ```sh
-claude mcp add devports -- devports mcp
+claude mcp add whosgot -- whosgot mcp
 ```
 
-`devports mcp config <client>` prints the setup for `claude-code`, `codex`, `cursor`, `gemini`, `vscode`, or `generic` for any other client. It only prints; it never edits another tool's files.
+`whosgot mcp config <client>` prints the setup for `claude-code`, `codex`, `cursor`, `gemini`, `vscode`, or `generic` for any other client. It only prints; it never edits another tool's files.
 
-Version 0.1 has six tools, all read-only: `list_listeners`, `port_status`, `find_free_port`, `wait_for_port`, `list_stale` and `doctor`. An agent calls `find_free_port` before it starts a server instead of guessing a port, and `port_status` when it sees `address already in use`. `find_free_port` can hold the port for the caller for a short time so a second agent does not take it; the hold is advisory. Stopping processes through MCP is planned for 0.2. `devports mcp tools` prints every tool with its input schema.
+Version 0.1 has six tools, all read-only: `list_listeners`, `port_status`, `find_free_port`, `wait_for_port`, `list_stale` and `doctor`. An agent calls `find_free_port` before it starts a server instead of guessing a port, and `port_status` when it sees `address already in use`. `find_free_port` can hold the port for the caller for a short time so a second agent does not take it; the hold is advisory. Stopping processes through MCP is planned for 0.2. `whosgot mcp tools` prints every tool with its input schema.
 
 ## Safety model
 
-devports can stop processes, so the rules for that are strict and tested.
+whosgot can stop processes, so the rules for that are strict and tested.
 
 - A stop is planned first. The plan lists every process it will signal and why, and `--dry-run` prints it without acting.
 - It sends SIGTERM and waits for a grace period (5 seconds by default) before SIGKILL. On Windows it asks the process to close first.
@@ -126,7 +126,7 @@ devports can stop processes, so the rules for that are strict and tested.
 
 ## WSL
 
-Inside WSL2 devports shows `WSL2 (Ubuntu)` in the header. In NAT mode a listener bound to every address is reachable from Windows through localhost forwarding but not from your LAN, so it is shown at the `host` level with a note. In mirrored mode the Windows interfaces apply and the Hyper-V firewall is noted. `devports open` uses `wslview` or `explorer.exe` so the page opens in your Windows browser. On Windows, listeners forwarded from WSL appear as `WSL port forward` and cannot be stopped from there. WSL1 is best effort.
+Inside WSL2 whosgot shows `WSL2 (Ubuntu)` in the header. In NAT mode a listener bound to every address is reachable from Windows through localhost forwarding but not from your LAN, so it is shown at the `host` level with a note. In mirrored mode the Windows interfaces apply and the Hyper-V firewall is noted. `whosgot open` uses `wslview` or `explorer.exe` so the page opens in your Windows browser. On Windows, listeners forwarded from WSL appear as `WSL port forward` and cannot be stopped from there. WSL1 is best effort.
 
 ## Development
 

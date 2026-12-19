@@ -53,7 +53,7 @@ jobs:
           set -euo pipefail
           for i in $(seq 1 20); do
             echo "round $i"
-            cargo test --release -p devports-sys --features real-os
+            cargo test --release -p whosgot-sys --features real-os
           done
       - name: Timing tests (release only)
-        run: cargo test --release -p devports --test perf_smoke
+        run: cargo test --release -p whosgot --test perf_smoke

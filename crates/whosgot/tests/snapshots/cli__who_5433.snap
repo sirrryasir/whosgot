@@ -1,0 +1,10 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: o.stdout
+---
+5433/tcp  PostgreSQL 16  -  unknown
+  Bind       127.0.0.1:5433 (loopback only)
+  Container  shop-db-1 (postgres:16) on docker, compose project shop
+  Origin     Docker Compose (label com.docker.compose.project), confidence high
+  Activity   0 connections, idle 0s
+  Stop       whosgot free 5433   (stops container shop-db-1)

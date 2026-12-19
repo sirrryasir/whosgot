@@ -1,0 +1,34 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: h.text()
+---
+ whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+────────────────────────────────────────────────────────────────────────────────────────────────────
+   ┌─ Keys ─────────────────────────────────────────────────────────────────────────────────────┐
+ > │                                                                                            │
+   │  Move                                        Act on the row                                │
+   │    j k             down, up                    enter           details pane                │
+   │    g G             first, last                 x               stop (asks first)           │
+   │    ctrl-d ctrl-u   half page                   X               stop, force preselected     │
+   │    h l             fold, unfold group          o               open in browser             │
+   │    tab             table or details            y               copy menu                   │
+   │                                                space           mark; x acts on marked      │
+   │  View                                          *               mark all, again to clear    │
+   │    1 2 3           flat, project, origin                                                   │
+   │    v               next view                 Other                                         │
+   │    a               show hidden rows            R               refresh now                 │
+   │    s               sort                        P               pause or resume refresh     │
+   │    /               filter                      e               restart elevated            │
+   │    f               quick filters               m               mouse on or off             │
+   │    esc             clear filter, close         ? q             help, quit                  │
+   │                                                                                            │
+   │  Markers                                     Mouse                                         │
+   │    !               reachable from the network  click row, wheel, click header to sort,     │
+   │    †               starter is gone (orphaned)  double-click for details                    │
+   │    ?               low-confidence label                                                    │
+   │    ⊘               details hidden by the OS                                                │
+   │                                                                                            │
+   │  Config: ~/.config/whosgot/config.toml      Version 0.1.0                                  │
+   └────────────────────────────────────────────────────────────────────────────────────────────┘
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit

@@ -36,31 +36,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
-name = "devports-core"
-version = "0.1.0"
-dependencies = [
- "directories",
- "humantime",
- "humantime-serde",
- "regex",
- "schemars",
- "serde",
- "serde_ignored",
- "serde_json",
- "thiserror",
- "toml",
-]
-
-[[package]]
-name = "devports-fuzz"
-version = "0.0.0"
-dependencies = [
- "devports-core",
- "libfuzzer-sys",
- "toml",
-]
-
-[[package]]
 name = "directories"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -457,6 +432,31 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "whosgot-core"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "humantime",
+ "humantime-serde",
+ "regex",
+ "schemars",
+ "serde",
+ "serde_ignored",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
+name = "whosgot-fuzz"
+version = "0.0.0"
+dependencies = [
+ "libfuzzer-sys",
+ "toml",
+ "whosgot-core",
+]
 
 [[package]]
 name = "windows-link"

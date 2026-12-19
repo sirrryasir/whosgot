@@ -1,0 +1,54 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: v
+---
+{
+  "generated_at": "[time]",
+  "plan": {
+    "expires_at": "[time]",
+    "id": "[id]",
+    "units": [
+      {
+        "container": "shop-web-1",
+        "listener_ids": [
+          "tcp:3000:c:4f2a9c1e"
+        ],
+        "method": "container",
+        "ports": [
+          3000
+        ],
+        "processes": [],
+        "refusal": null,
+        "steps": [
+          {
+            "action": "signal",
+            "secs": 10,
+            "signal": "container-stop"
+          }
+        ],
+        "warnings": []
+      }
+    ]
+  },
+  "report": {
+    "duration_ms": "[ms]",
+    "ok": true,
+    "units": [
+      {
+        "forced": false,
+        "message": null,
+        "port_free": true,
+        "ports": [
+          3000
+        ],
+        "result": "stopped",
+        "survivors": []
+      }
+    ]
+  },
+  "schema": "whosgot/v1",
+  "tool": {
+    "name": "whosgot",
+    "version": "0.1.0"
+  }
+}

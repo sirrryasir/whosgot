@@ -1,11 +1,11 @@
 # winget
 
 The winget manifest is not stored in this repository. For each release, open a pull request
-against `microsoft/winget-pkgs` with the manifests for the id `Devports.Devports`:
+against `microsoft/winget-pkgs` with the manifests for the id `sirrryasir.whosgot`:
 
-1. Download `devports-x86_64-pc-windows-msvc.msi` and `devports-aarch64-pc-windows-msvc.msi`
+1. Download `whosgot-x86_64-pc-windows-msvc.msi` and `whosgot-aarch64-pc-windows-msvc.msi`
    from the GitHub Release, plus the `.sha256` files next to them.
-2. Run `wingetcreate update Devports.Devports --version <version> --urls <x64 msi url> <arm64 msi url> --submit`
+2. Run `wingetcreate update sirrryasir.whosgot --version <version> --urls <x64 msi url> <arm64 msi url> --submit`
    (for the first release use `wingetcreate new <x64 msi url>` instead).
 3. Check that the pull request passes the winget validation pipeline.
 

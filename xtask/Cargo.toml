@@ -7,4 +7,4 @@ license.workspace = true
 publish = false
 
 [dependencies]
-devports-core.workspace = true
+whosgot-core.workspace = true

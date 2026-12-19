@@ -1,0 +1,5 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: o.stderr
+---
+whosgot: port 41055: refused by safety rule boundary.

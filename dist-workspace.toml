@@ -20,10 +20,10 @@ targets = [
 # Spec 11.2/11.3. "npm" joins this list in v0.2.
 installers = ["shell", "powershell", "homebrew", "msi"]
 # Owner action: create this repository and add a HOMEBREW_TAP_TOKEN secret with write access.
-tap = "devports/homebrew-tap"
+tap = "sirrryasir/homebrew-tap"
 publish-jobs = ["homebrew"]
 install-path = "~/.local/bin"
-install-success-msg = "devports is installed. Run `devports ls`."
+install-success-msg = "whosgot is installed. Run `whosgot ls`."
 github-attestations = true
 unix-archive = ".tar.gz"
 windows-archive = ".zip"

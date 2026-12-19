@@ -85,7 +85,7 @@ impl Opts {
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("devports-testbed: {e}");
+        eprintln!("whosgot-testbed: {e}");
         std::process::exit(2);
     }
 }

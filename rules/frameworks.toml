@@ -1,4 +1,4 @@
-# Framework rules (spec 3.8). Matching is described in crates/devports-core/src/rules.rs.
+# Framework rules (spec 3.8). Matching is described in crates/whosgot-core/src/rules.rs.
 
 [[rule]]
 id = "nextjs"

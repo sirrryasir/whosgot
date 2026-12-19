@@ -1,0 +1,6 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: o.stdout
+---
+3210	47001	shop-web
+3212	48811	shop-web

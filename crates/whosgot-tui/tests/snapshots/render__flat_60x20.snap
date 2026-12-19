@@ -1,0 +1,24 @@
+---
+source: crates/whosgot-tui/tests/render.rs
+expression: "flat(60, 20).text()"
+---
+ whosgot   11 listeners   5 hidden        laptop   every 2s
+────────────────────────────────────────────────────────────
+   PORT^     BIND     PROJECT       APP            UP
+ > 3000      all !    -             web (containe… -
+   3001      all !    -             api (containe… -
+   3100      local    -             Vite           1h 16m
+   3210      local    -             Next.js 16     1h 16m
+   3211      all !    -             Uvicorn        1h 16m
+   3212      local    -             Next.js 16     1h 16m
+   3773      local    -             t3-server      1h 16m
+   5433      local    -             PostgreSQL 16… -
+   9000      all !    -             MinIO (contai… -
+   9001      all !    -             MinIO (contai… -
+   46363     local    -             Vite           1h 16m
+
+
+
+
+────────────────────────────────────────────────────────────
+ / filter   x stop   enter details   o open   v view   s so…

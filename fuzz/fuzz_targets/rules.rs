@@ -2,7 +2,7 @@
 //! onto the built-in rules. Errors are fine; panics are not.
 #![no_main]
 
-use devports_core::rules::{Rules, RulesFile};
+use whosgot_core::rules::{Rules, RulesFile};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

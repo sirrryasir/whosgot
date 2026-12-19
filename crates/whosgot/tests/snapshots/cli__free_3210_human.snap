@@ -1,0 +1,9 @@
+---
+source: crates/whosgot/tests/cli.rs
+expression: clean(&o.stdout)
+---
+Port 3210: Next.js 16, project shop-web, started 1h 16m ago by Claude Code (session ended).
+This signals 1 process:
+  47001  node node_modules/.bin/next dev -p 3210   holds port 3210
+SIGTERM now, SIGKILL after 5s for any that remain.
+Stopped 1 process in [time]. Port 3210 is free.

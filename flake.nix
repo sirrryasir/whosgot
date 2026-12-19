@@ -1,5 +1,5 @@
 {
-  description = "devports: see what holds your local dev ports, and stop it safely";
+  description = "whosgot: see what holds your local dev ports, and stop it safely";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -11,28 +11,28 @@
     in
     {
       packages = forAll (pkgs: rec {
-        devports = pkgs.rustPlatform.buildRustPackage {
-          pname = "devports";
+        whosgot = pkgs.rustPlatform.buildRustPackage {
+          pname = "whosgot";
           version = manifest.version;
           src = self;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [ "--package" "devports" ];
+          cargoBuildFlags = [ "--package" "whosgot" ];
           # The gate runs in CI. Tests that touch the real process table do not fit the Nix sandbox.
           doCheck = false;
           meta = {
             description = "See what holds your local dev ports, and stop it safely";
             homepage = manifest.repository;
             license = with pkgs.lib.licenses; [ mit ];
-            mainProgram = "devports";
+            mainProgram = "whosgot";
           };
         };
-        default = devports;
+        default = whosgot;
       });
 
       apps = forAll (pkgs: {
         default = {
           type = "app";
-          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.devports}/bin/devports";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.whosgot}/bin/whosgot";
         };
       });
 
