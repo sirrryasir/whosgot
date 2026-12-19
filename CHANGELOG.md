@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## 0.1.0 - not released yet
+## 0.1.0 - 2026-12-20
 
 The first version.
 
@@ -17,7 +17,7 @@ The first version.
 - `--json` output for every command, with a published JSON Schema (`whosgot schema`).
 - MCP tools `list_listeners`, `port_status`, `find_free_port`, `wait_for_port`, `list_stale` and `doctor`.
 - WSL support: WSL1 and WSL2 detection with distro and networking mode, exposure notes for NAT and mirrored mode, `whosgot open` through the Windows browser, and WSL-forwarded listeners labelled as tunnels on Windows.
-- Archives for eight targets, shell and PowerShell installers, an MSI, a Homebrew tap, `cargo install whosgot` and a Nix flake. Archives contain the man page, shell completions and the licences of the bundled libraries.
+- Archives for eight targets, shell and PowerShell installers, an MSI, a Homebrew tap, an AUR package, `cargo install whosgot` and a Nix flake. Archives contain the man page, shell completions and the licences of the bundled libraries.
 
 ### Known limits
 

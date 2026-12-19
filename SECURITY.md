@@ -26,7 +26,7 @@ A wrong framework name, a missing project or a crash without one of these effect
 
 ## Supported versions
 
-Only the newest release gets fixes. There are no long-term support branches. Until 0.1.0 is released, that means the `main` branch.
+Only the newest release gets fixes. There are no long-term support branches.
 
 ## What to expect
 

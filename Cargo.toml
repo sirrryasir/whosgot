@@ -58,3 +58,7 @@ lto = "fat"
 codegen-units = 1
 strip = true
 opt-level = 3
+
+# The release workflow (dist) builds with this profile.
+[profile.dist]
+inherits = "release"

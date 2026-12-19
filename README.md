@@ -15,8 +15,7 @@
 
 <p align="center">
   <a href="https://crates.io/crates/whosgot"><img alt="Version on crates.io" src="https://img.shields.io/crates/v/whosgot?style=flat-square&color=0a0a0a"></a>
-  <a href="https://github.com/sirrryasir/whosgot/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/sirrryasir/whosgot/ci.yml?branch=main&style=flat-square"></a>
-  <a href="#licence"><img alt="Licence: MIT or Apache 2.0" src="https://img.shields.io/crates/l/whosgot?style=flat-square&color=0a0a0a"></a>
+  <a href="#licence"><img alt="Licence: MIT" src="https://img.shields.io/crates/l/whosgot?style=flat-square&color=0a0a0a"></a>
 </p>
 
 Your dev server says `address already in use`. whosgot tells you which program has the port, which project it belongs to, what started it, and whether anyone is still using it. Then you can stop it.
@@ -46,11 +45,14 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/sirrryasir/whosgot
 # Homebrew (macOS and Linux)
 brew install sirrryasir/tap/whosgot
 
+# Arch Linux, from the AUR
+yay -S whosgot-bin
+
 # From crates.io, with Rust 1.95 or newer
 cargo install whosgot --locked
 ```
 
-The [releases page](https://github.com/sirrryasir/whosgot/releases) also has plain archives for Linux, macOS and Windows, and an `.msi` for Windows. With Nix, run `nix run github:sirrryasir/whosgot`. Packages for the AUR, Scoop and winget are planned.
+The [releases page](https://github.com/sirrryasir/whosgot/releases) also has plain archives for Linux, macOS and Windows, and an `.msi` for Windows. With Nix, run `nix run github:sirrryasir/whosgot`. Packages for Scoop and winget are planned.
 
 The command is `whosgot`, written as one word. If you searched for `whogot` or `whos-got`, this is the tool you were looking for.
 
@@ -62,13 +64,7 @@ The binaries are not signed. Signing certificates from Apple and Microsoft cost 
 - **macOS** says it cannot verify the developer. Open System Settings, then Privacy & Security, and choose Open Anyway, or run `xattr -d com.apple.quarantine whosgot` on the file. The shell installer, Homebrew and `cargo install` do not normally trigger this warning.
 - **Windows** may show "Windows protected your PC". Choose More info, then Run anyway. The `.msi` shows an unknown publisher when it asks for permission.
 
-Before you skip a warning, you can check that the file was built by this repository's release workflow. With the [GitHub CLI](https://cli.github.com):
-
-```sh
-gh attestation verify whosgot-aarch64-apple-darwin.tar.gz --repo sirrryasir/whosgot
-```
-
-Each archive also has a `.sha256` file next to it.
+Before you skip a warning, you can check that the download is complete and unchanged. Each file has a `.sha256` file next to it, and `sha256.sum` lists them all.
 
 </details>
 
@@ -180,4 +176,4 @@ See [CONTRIBUTING.md](https://github.com/sirrryasir/whosgot/blob/main/CONTRIBUTI
 
 ## Licence
 
-MIT, see `LICENSE`. Release archives include the licences of the libraries whosgot is built with.
+[MIT](https://github.com/sirrryasir/whosgot/blob/main/LICENSE). Release archives include the licences of the libraries whosgot is built with.
