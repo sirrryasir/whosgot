@@ -4,11 +4,18 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Internals of whosgot, no API promise: the MCP server"
+# Tests need fixtures from the repository root, which are not in the package.
+exclude = ["tests/"]
 
 [dependencies]
 whosgot-core.workspace = true
 rmcp.workspace = true
+rmcp-macros.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

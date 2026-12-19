@@ -12,7 +12,7 @@ const LINES: [(char, &str); 6] = [
     ('i', "PID"),
     ('c', "command line"),
     ('d', "project path"),
-    ('k', "whosgot free command"),
+    ('k', "whosgot stop command"),
 ];
 
 pub fn size(area: Rect) -> Rect {

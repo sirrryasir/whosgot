@@ -1,0 +1,28 @@
+---
+source: crates/whosgot-tui/tests/quick_wins.rs
+expression: t
+---
+ whosgot   1┌─ Keys ───────────────────────────────────────────────┐   every 2s
+────────────│                                                      │────────────
+   PORT^    │  Act on the row                                      │    UP
+ > 3000     │    enter           details pane                      │    -
+   3001     │    x               stop (asks first)                 │    -
+   3100     │    X               stop, force preselected           │    1h 16m
+   3210     │    o               open in browser                   │†   1h 16m
+   3211     │    y               copy menu                         │    1h 16m
+   3212     │    p               check HTTP once                   │    1h 16m
+   3773     │    space           mark; x acts on marked            │    1h 16m
+   5433     │    *               mark all, again to clear          │    -
+   9000     │                                                      │    -
+   9001     │  Other                                               │    -
+   46363    │    R               refresh now                       │    1h 16m
+            │    P               pause or resume refresh           │
+            │    e               restart elevated                  │
+            │    m               mouse on or off                   │
+            │    ? q             help, quit                        │
+            │                                                      │
+            │  Mouse                                               │
+            │    click           select; a heading sorts           │
+            │    double-click    details pane                      │
+────────────│                                          j k scroll  │────────────
+ / filter   └──────────────────────────────────────────────────────┘lp   q quit

@@ -388,3 +388,33 @@ fn boundary_holder_gets_nothing_added() {
     );
     assert_eq!(pids(u), [200]);
 }
+
+#[test]
+fn stop_unit_lists_every_port_that_goes_away() {
+    let dir = TempDir::new().unwrap();
+    let c = clock();
+    let r = raw(
+        vec![
+            socket("127.0.0.1:3555", &[200], 1000),
+            socket("127.0.0.1:43117", &[200], 1000),
+            // Another process holds this one too: it stays open.
+            socket("127.0.0.1:3600", &[200, 300], 1000),
+            socket("127.0.0.1:3700", &[], 1000),
+        ],
+        vec![
+            login_shell(100, 1),
+            sproc(200, 100, "node", &["node", "a.js"], None),
+            sproc(300, 100, "node", &["node", "b.js"], None),
+        ],
+    );
+    let mut e = stop_engine(vec![r.clone()], &c, dir.path(), actuator_for(&r));
+    let (snap, _) = e.refresh(Depth::Fast).unwrap();
+    let caller = cli_caller(false, false);
+    let plan = e.plan_stop(
+        &snap,
+        &[lid(&snap, 43117)],
+        &StopOptions::default(),
+        &caller,
+    );
+    assert_eq!(plan.units[0].ports, [43117, 3555]);
+}

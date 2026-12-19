@@ -21,7 +21,6 @@ pub mod config;
 pub mod ctrl;
 pub mod doctor;
 pub mod find_free;
-pub mod free;
 pub mod kill;
 pub mod leases;
 pub mod log;
@@ -32,6 +31,7 @@ pub mod open;
 pub mod schema;
 pub mod stale;
 pub mod stop;
+pub mod stop_ports;
 pub mod tui;
 pub mod version;
 pub mod wait;
@@ -200,6 +200,24 @@ pub fn caller(snap: &Snapshot, force: bool) -> Caller {
 /// What a stop of this one listener would do right now (`listener.stop`).
 pub fn stop_hint(engine: &Engine, snap: &Snapshot, l: &Listener) -> StopHintDoc {
     whosgot_tui::stop_hint(engine, snap, l, &caller(snap, false), &caller(snap, true))
+}
+
+/// A stop by filter leaves out what an editor or agent started, unless `--all`. Returns how many.
+pub fn leave_out_tool_rows(ctx: &Ctx, v: &View, idx: &mut Vec<usize>) -> usize {
+    let before = idx.len();
+    idx.retain(|&i| ctx.g.all || !v.snap.listeners[i].skip_in_bulk);
+    let n = before - idx.len();
+    if n > 0 {
+        let (what, it) = if n == 1 {
+            ("listener", "it")
+        } else {
+            ("listeners", "them")
+        };
+        ctx.note(&format!(
+            "Left out {n} {what} started by an editor or agent. --all includes {it}, and hidden listeners."
+        ));
+    }
+    n
 }
 
 // ---------------------------------------------------------------- selection

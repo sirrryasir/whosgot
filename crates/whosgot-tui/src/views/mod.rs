@@ -143,7 +143,7 @@ pub fn modal_rect(app: &App) -> Option<Rect> {
     match &app.modal {
         Modal::None => None,
         Modal::Stop(d) => Some(stop_dialog::size(d, a)),
-        Modal::Help => Some(help::size(a)),
+        Modal::Help(_) => Some(help::size(a)),
         Modal::Sort => Some(sort_menu::size(a)),
         Modal::Quick => Some(filter_bar::quick_size(a)),
         Modal::Copy => Some(copy_menu::size(a)),
@@ -192,7 +192,7 @@ pub fn draw(app: &App, area: Rect, buf: &mut Buffer) {
     match &app.modal {
         Modal::None => {}
         Modal::Stop(d) => stop_dialog::render(d, area, buf, t),
-        Modal::Help => help::render(app, area, buf),
+        Modal::Help(scroll) => help::render(app, *scroll, area, buf),
         Modal::Sort => sort_menu::render(app, area, buf),
         Modal::Quick => filter_bar::render_quick(app, area, buf),
         Modal::Copy => copy_menu::render(app, area, buf),

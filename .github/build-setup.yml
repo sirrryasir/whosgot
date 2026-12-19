@@ -1,7 +1,7 @@
 # Steps dist runs in each build-local-artifacts job right after checkout (dist-workspace.toml
 # `github-build-setup`). The first is the repository gate on the runner's own OS (spec 11.2:
-# nothing is built for a tag that fails it). The second writes the man page and shell completions that `include` puts
-# into every archive (spec 11.2). The host build is enough: the output depends only on the
+# nothing is built for a tag that fails it). The second writes the man page, shell completions and
+# third-party licences that `include` puts into every archive (spec 11.2). The host build is enough: the output depends only on the
 # clap definition, not on the target.
 - name: Gate (fmt, clippy, tests, real-OS tests)
   shell: bash
@@ -11,7 +11,7 @@
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --workspace
     cargo test -p whosgot-sys --features real-os
-- name: Generate man page and completions
+- name: Generate man page, completions and third-party licences
   shell: bash
   run: |
     set -euo pipefail
@@ -24,3 +24,18 @@
     cargo run -q -p whosgot -- completions powershell > "$out/completions/_whosgot.ps1"
     cargo run -q -p whosgot -- completions elvish > "$out/completions/whosgot.elv"
     cargo run -q -p whosgot -- completions nushell > "$out/completions/whosgot.nu"
+    cargo xtask notices > "$out/THIRD-PARTY-LICENSES.txt"
+    # `whosgot version` prints it; the build step below reads the variable.
+    echo "WHOSGOT_COMMIT=$GITHUB_SHA" >> "$GITHUB_ENV"
+# The MSI needs WiX 3. The x64 Windows image has it, the arm64 image does not.
+- name: Install WiX (Windows arm64)
+  if: runner.os == 'Windows' && runner.arch == 'ARM64'
+  shell: pwsh
+  run: |
+    $ErrorActionPreference = "Stop"
+    $zip = "$env:RUNNER_TEMP\wix.zip"
+    Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile $zip
+    $sha = "6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31"
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $sha) { throw "wrong checksum for wix314-binaries.zip" }
+    Expand-Archive $zip "$env:RUNNER_TEMP\wix\bin"
+    "WIX=$env:RUNNER_TEMP\wix" | Out-File $env:GITHUB_ENV -Append

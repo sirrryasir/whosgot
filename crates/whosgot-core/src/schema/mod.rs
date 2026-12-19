@@ -279,7 +279,93 @@ pub struct ProcessDoc {
     pub restricted: RestrictedDoc,
 }
 
+/// Node options that take the next word as their value when written without `=`.
+const NODE_VALUE_OPTIONS: &[&str] = &[
+    "-r",
+    "--require",
+    "--import",
+    "--loader",
+    "--experimental-loader",
+    "-C",
+    "--conditions",
+    "--env-file",
+    "--env-file-if-exists",
+    "--watch-path",
+    "--inspect-port",
+    "--debug-port",
+    "--title",
+    "--disable-warning",
+    "--unhandled-rejections",
+    "--dns-result-order",
+    "--max-http-header-size",
+    "--openssl-config",
+    "--icu-data-dir",
+];
+
+/// Node options without a value that servers are commonly started with.
+const NODE_SWITCHES: &[&str] = &[
+    "--inspect",
+    "--inspect-brk",
+    "--inspect-wait",
+    "--watch",
+    "--watch-preserve-output",
+    "--enable-source-maps",
+    "--preserve-symlinks",
+    "--preserve-symlinks-main",
+    "--experimental-strip-types",
+    "--experimental-transform-types",
+    "--experimental-vm-modules",
+    "--expose-gc",
+    "--permission",
+    "--trace-deprecation",
+    "--trace-uncaught",
+    "--trace-warnings",
+    "--throw-deprecation",
+    "--pending-deprecation",
+    "--use-openssl-ca",
+    "--use-system-ca",
+    "--cpu-prof",
+    "--heap-prof",
+    "--prof",
+    "--test",
+];
+
+fn node_script(path: Option<&String>) -> String {
+    path.and_then(|p| p.split(['/', '\\']).rfind(|s| !s.is_empty()))
+        .map_or_else(|| "node".into(), |s| format!("node {s}"))
+}
+
 impl ProcessDoc {
+    /// The name to show a person when no framework is known. A Node process reports its main
+    /// thread (`node-MainThread`) or just `node`: the script says more.
+    pub fn label(&self) -> String {
+        if !matches!(self.name.as_str(), "node" | "node.exe" | "node-MainThread") {
+            return self.name.clone();
+        }
+        let mut args = self.cmdline.iter().flatten().skip(1);
+        while let Some(a) = args.next() {
+            match a.as_str() {
+                // Inline code, a package script or stdin is not a name.
+                "-" | "-e" | "--eval" | "-p" | "--print" | "-pe" | "--run" => break,
+                "--" => return node_script(args.next()),
+                a if NODE_VALUE_OPTIONS.contains(&a) => {
+                    args.next();
+                }
+                a if a.starts_with("--no-")
+                    || a.contains('=') && a.starts_with('-')
+                    || NODE_SWITCHES.contains(&a) => {}
+                // Not known here: the next word may be its value, so it is not taken as the script.
+                a if a.starts_with('-') => {
+                    if args.clone().next().is_some_and(|n| !n.starts_with('-')) {
+                        break;
+                    }
+                }
+                _ => return node_script(Some(a)),
+            }
+        }
+        node_script(None)
+    }
+
     fn new(p: &Process, holders: &[ProcKey], opts: &DocOptions) -> Self {
         let exe = p.exe.as_deref().map(path);
         let cwd = p.cwd.as_deref().map(path);
@@ -877,7 +963,7 @@ pub struct ReportDoc {
     pub units: Vec<ReportUnitDoc>,
 }
 
-/// `free`, `kill` and `stale --kill`. These are schema-side structs, not the stop module's
+/// `stop`, `kill` and `stale --kill`. These are schema-side structs, not the stop module's
 /// types; the binary maps a stop plan and report into them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StopDoc {
@@ -888,7 +974,7 @@ pub struct StopDoc {
     pub report: Option<ReportDoc>,
 }
 
-/// `free --json` shares the plan and report shape with `kill`.
+/// `stop --json` shares the plan and report shape with `kill`.
 pub type FreeDoc = StopDoc;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

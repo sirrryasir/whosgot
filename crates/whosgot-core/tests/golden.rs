@@ -1,7 +1,7 @@
 mod common;
 use std::path::Path;
 
-use common::run;
+use common::{process, raw, run, socket};
 use whosgot_core::model::Snapshot;
 use whosgot_core::probe::{Probe, Want};
 use whosgot_core::rules::Rules;
@@ -684,4 +684,63 @@ fn redacts_secret_keys_inside_json_arguments() {
     assert_eq!(red[1], r#"--config={"secret":"***"}"#);
     let clean = v(&["srv", r#"{"port": 3000}"#]);
     assert_eq!(redact::command_line(&clean), clean);
+}
+
+#[test]
+fn a_node_process_is_labelled_by_its_script() {
+    let label = |name: &str, argv: Option<&[&str]>| {
+        let mut p = process(10, 1, name);
+        p.cmdline = argv.map(|a| a.iter().map(|s| s.to_string()).collect());
+        let snap = run(
+            &raw(vec![socket("127.0.0.1:3000", &[10], 1000)], vec![p]),
+            &Rules::builtin(),
+        );
+        let doc = SnapshotDoc::from_snapshot(&snap, &DocOptions::default());
+        let p = doc.listeners[0].process.clone().unwrap();
+        assert_eq!(p.name, name, "the fact in the JSON stays");
+        p.label()
+    };
+    let node = "node-MainThread";
+    assert_eq!(label(node, Some(&["node", "server.js"])), "node server.js");
+    assert_eq!(
+        label(
+            "node",
+            Some(&["/usr/bin/node", "--inspect", "-r", "x", "/srv/app/main.mjs"])
+        ),
+        "node main.mjs"
+    );
+    assert_eq!(
+        label("node.exe", Some(&["node", "C:\\app\\srv.js"])),
+        "node srv.js"
+    );
+    assert_eq!(label(node, Some(&["node", "-e", "listen(1)"])), "node");
+    assert_eq!(label(node, Some(&["node"])), "node");
+    assert_eq!(label(node, None), "node");
+    for (args, want) in [
+        ("--env-file .env server.js", "node server.js"),
+        ("--env-file=.env server.js", "node server.js"),
+        (
+            "--env-file-if-exists .env.local --watch server.js",
+            "node server.js",
+        ),
+        ("--watch-path ./src server.js", "node server.js"),
+        ("--inspect-port 9230 server.js", "node server.js"),
+        (
+            "--inspect --no-warnings -- server.js --port 1",
+            "node server.js",
+        ),
+        ("--enable-source-maps dist/main.js", "node main.js"),
+        ("src/", "node src"),
+        // An option not known here may take the next word as its value.
+        ("--some-new-option ./value server.js", "node"),
+        ("--some-new-option --watch server.js", "node server.js"),
+        ("--run dev", "node"),
+        ("-", "node"),
+        ("--env-file .env", "node"),
+        ("/", "node"),
+    ] {
+        let argv: Vec<&str> = std::iter::once("node").chain(args.split(' ')).collect();
+        assert_eq!(label("node", Some(&argv)), want, "{args}");
+    }
+    assert_eq!(label("python3", Some(&["python3", "x.py"])), "python3");
 }

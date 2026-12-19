@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Internals of whosgot, no API promise: model, rules, stop planning and JSON schema"
+# Tests need fixtures from the repository root, which are not in the package.
+exclude = ["benches/", "tests/"]
 
 [features]
 testing = []
@@ -23,7 +30,8 @@ schemars.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 proptest.workspace = true
-whosgot-core = { workspace = true, features = ["testing"] }
+# Path only, so cargo leaves this self dependency out of the published crate.
+whosgot-core = { path = ".", features = ["testing"] }
 jsonschema.workspace = true
 insta.workspace = true
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }

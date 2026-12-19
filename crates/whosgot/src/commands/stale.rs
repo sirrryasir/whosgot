@@ -3,7 +3,7 @@
 use whosgot_core::engine::Depth;
 
 use super::ls::{Mode, print_listing};
-use super::{Ctx, Outcome, Selection, observe, observe_view, select, stop};
+use super::{Ctx, Outcome, Selection, leave_out_tool_rows, observe, observe_view, select, stop};
 use crate::cli::StaleArgs;
 use crate::error::NOTHING;
 
@@ -44,8 +44,12 @@ pub fn run(ctx: &Ctx, args: &StaleArgs) -> Outcome {
         });
     }
     if args.kill {
+        let left_out = leave_out_tool_rows(ctx, &v, &mut idx);
         if idx.is_empty() && !ctx.g.json {
-            println!("No stale listeners.");
+            println!(
+                "No {}stale listeners.",
+                if left_out > 0 { "other " } else { "" }
+            );
             return Ok(0);
         }
         let targets = idx

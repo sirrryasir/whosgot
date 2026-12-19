@@ -112,10 +112,79 @@ fn project_on_fixed_port_under_ide_is_dev_server() {
 }
 
 #[test]
-fn project_on_ephemeral_port_under_ide_is_tool_internal() {
+fn project_on_ephemeral_port_under_ide_is_dev_server() {
     let t = projects();
     let s = node_under_code(t.path().join("shop/web"), "127.0.0.1:40000");
-    assert_eq!(s.listeners[0].category, Category::ToolInternal);
+    let l = &s.listeners[0];
+    assert_eq!(
+        (l.category, l.hidden_by_default),
+        (Category::DevServer, false)
+    );
+}
+
+#[test]
+fn an_agents_server_in_a_project_is_shown_and_the_agent_itself_is_not() {
+    // As on a real machine: the server inherits the agent's environment markers.
+    let t = projects();
+    let web = t.path().join("shop/web");
+    let mut claude = process(20, 1, "claude");
+    claude.cwd = Some(web.clone());
+    let mut server = with_cmd(30, 20, "node-MainThread", &["node", "server.js"]);
+    server.cwd = Some(web.clone());
+    server.env_markers = vec![("CLAUDECODE".into(), None)];
+    // An agent started by the agent, seen only as `node cli.js`.
+    let mut nested = with_cmd(
+        40,
+        20,
+        "node",
+        &["node", "/lib/node_modules/@anthropic-ai/claude-code/cli.js"],
+    );
+    nested.cwd = Some(web);
+    nested.env_markers = vec![("CLAUDECODE".into(), None)];
+    let s = run(
+        &raw(
+            vec![
+                socket("127.0.0.1:43117", &[30], 1000),
+                socket("127.0.0.1:43200", &[20], 1000),
+                socket("127.0.0.1:43300", &[40], 1000),
+            ],
+            vec![claude, server, nested],
+        ),
+        &Rules::builtin(),
+    );
+    let got: Vec<_> = s
+        .listeners
+        .iter()
+        .map(|l| (l.port, l.project.is_some(), l.category, l.hidden_by_default))
+        .collect();
+    let want = [
+        (43117, true, Category::DevServer, false),
+        (43200, true, Category::ToolInternal, true),
+        (43300, true, Category::ToolInternal, true),
+    ];
+    assert_eq!(got, want);
+}
+
+#[test]
+fn a_java_server_in_a_project_is_shown_on_a_fixed_port() {
+    // `java` is a tool name (Gradle and language server daemons, on ephemeral ports).
+    let t = projects();
+    let mut java = with_cmd(30, 1, "java", &["java", "-jar", "app.jar"]);
+    java.cwd = Some(t.path().join("shop/web"));
+    let r = raw(
+        vec![
+            socket("127.0.0.1:8085", &[30], 1000),
+            socket("127.0.0.1:43000", &[30], 1000),
+        ],
+        vec![java],
+    );
+    let s = run(&r, &Rules::builtin());
+    let hidden: Vec<_> = s
+        .listeners
+        .iter()
+        .map(|l| (l.port, l.hidden_by_default))
+        .collect();
+    assert_eq!(hidden, [(8085, false), (43000, true)]);
 }
 
 #[test]
@@ -132,12 +201,9 @@ fn tool_name_match_is_exact() {
 
 #[test]
 fn ephemeral_range_depends_on_os() {
-    let t = projects();
-    let mut node = process(30, 20, "node");
-    node.cwd = Some(t.path().join("shop/web"));
     let mut r = raw(
         vec![socket("127.0.0.1:40000", &[30], 1000)],
-        vec![process(20, 1, "code"), node],
+        vec![process(20, 1, "code"), process(30, 20, "node")],
     );
     assert_eq!(
         run(&r, &ide_rules()).listeners[0].category,
@@ -146,7 +212,7 @@ fn ephemeral_range_depends_on_os() {
     r.host = host("macos");
     assert_eq!(
         run(&r, &ide_rules()).listeners[0].category,
-        Category::DevServer
+        Category::Unknown
     );
 }
 
@@ -336,4 +402,45 @@ fn engine_proxy_row_takes_its_framework_from_the_image() {
         (fw.id.as_str(), fw.version.as_deref()),
         ("postgres", Some("16.4"))
     );
+}
+
+#[test]
+fn stop_in_bulk_leaves_out_only_what_a_tool_started_in_a_project() {
+    let t = projects();
+    let web = t.path().join("shop/web");
+    let mut claude = process(20, 1, "claude");
+    claude.cwd = Some(web.clone());
+    let helper = ["node", "node_modules/.bin/eslint-server.js"];
+    let mut eslint = with_cmd(30, 20, "node", &helper);
+    let mut mine = with_cmd(31, 1, "node", &["node", "server.js"]);
+    let mut vite = with_cmd(32, 20, "node", &["node", "node_modules/.bin/vite"]);
+    for p in [&mut eslint, &mut mine, &mut vite] {
+        p.cwd = Some(web.clone());
+    }
+    let s = run(
+        &raw(
+            vec![
+                socket("127.0.0.1:3555", &[30], 1000),
+                socket("127.0.0.1:43117", &[30], 1000),
+                socket("127.0.0.1:43118", &[31], 1000),
+                socket("127.0.0.1:43119", &[32], 1000),
+                socket("127.0.0.1:43200", &[20], 1000),
+            ],
+            vec![claude, eslint, mine, vite],
+        ),
+        &Rules::builtin(),
+    );
+    let got: Vec<_> = s
+        .listeners
+        .iter()
+        .map(|l| (l.port, l.hidden_by_default, l.skip_in_bulk))
+        .collect();
+    let want = [
+        (3555, false, false),
+        (43117, false, true),
+        (43118, false, false),
+        (43119, false, false),
+        (43200, true, false),
+    ];
+    assert_eq!(got, want);
 }

@@ -295,6 +295,9 @@ fn unknown_owner_is_refused() {
     let r = raw(vec![socket("127.0.0.1:3000", &[], 0)], vec![]);
     let (_, p) = plan_with(r, Config::default(), &[3000], &cli_caller(true, true));
     assert_eq!(code(&p), Some(RefusalCode::UnknownOwner));
+    let message = &p.units[0].refusal.as_ref().unwrap().message;
+    assert!(message.contains("may belong to another user"), "{message}");
+    assert!(p.units[0].processes.is_empty());
 }
 
 #[test]

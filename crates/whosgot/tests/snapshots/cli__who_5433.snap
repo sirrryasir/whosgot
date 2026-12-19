@@ -7,4 +7,4 @@ expression: o.stdout
   Container  shop-db-1 (postgres:16) on docker, compose project shop
   Origin     Docker Compose (label com.docker.compose.project), confidence high
   Activity   0 connections, idle 0s
-  Stop       whosgot free 5433   (stops container shop-db-1)
+  Stop       whosgot stop 5433   (stops container shop-db-1)

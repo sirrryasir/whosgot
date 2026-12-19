@@ -8,9 +8,18 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/sirrryasir/whosgot"
+# For the library crates; the binary crate uses the root README.
+readme = "crates/README.md"
+keywords = ["port", "localhost", "process", "tui", "mcp"]
+categories = ["command-line-utilities", "development-tools"]
 
 [workspace.dependencies]
-whosgot-core = { path = "crates/whosgot-core" }
+# crates.io needs the version next to the path; keep it equal to `version` above.
+whosgot-core = { path = "crates/whosgot-core", version = "0.1.0" }
+whosgot-sys = { path = "crates/whosgot-sys", version = "0.1.0" }
+whosgot-containers = { path = "crates/whosgot-containers", version = "0.1.0" }
+whosgot-mcp = { path = "crates/whosgot-mcp", version = "0.1.0" }
+whosgot-tui = { path = "crates/whosgot-tui", version = "0.1.0" }
 humantime = "2"
 humantime-serde = "1.1"
 directories = "6"
@@ -36,6 +45,9 @@ clap_mangen = "0.2"
 anyhow = "1"
 assert_cmd = "2"
 rmcp = { version = "=3.12.1", default-features = false, features = ["server", "macros", "transport-io"] }
+# Used only through rmcp, which accepts any newer 3.x of it. 3.16 does not build with rmcp 3.12.1,
+# so without this pin `cargo install whosgot` fails unless the user adds --locked.
+rmcp-macros = "=3.12.1"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 crossterm = "0.29"
 unicode-width = "0.2"

@@ -262,6 +262,13 @@ pub fn row_lines(app: &App, r: &Row, t: Theme) -> Vec<Line> {
         s.push_str("   e restarts whosgot elevated");
         v.push(warn("Restricted", s, Role::Warn));
     }
+    if d.process.is_none() && d.container.is_none() {
+        let mut s = "the OS hides which process holds this port".to_string();
+        if !app.host.elevated {
+            s.push_str("   e restarts whosgot elevated");
+        }
+        v.push(warn("Restricted", s, Role::Warn));
+    }
     if let Some(l) = &d.lease {
         let mut s = l.holder.clone();
         if let Some(p) = &l.purpose {
@@ -394,7 +401,7 @@ pub fn render(app: &App, r: Rect, buf: &mut Buffer) {
             r.right().saturating_sub(sw + 1),
             body_y,
             &s,
-            t.style(Role::Muted),
+            t.style(Role::Normal),
             r.right(),
         );
     }
@@ -403,7 +410,7 @@ pub fn render(app: &App, r: Rect, buf: &mut Buffer) {
     let scroll = app.details_scroll.min(max_scroll);
     for (i, l) in lines.iter().skip(scroll).take(room).enumerate() {
         let y = body_y + 1 + i as u16;
-        put(buf, x0 + 1, y, l.label, t.style(Role::Muted), r.right());
+        put(buf, x0 + 1, y, l.label, t.style(Role::Normal), r.right());
         put(
             buf,
             x0 + 12,

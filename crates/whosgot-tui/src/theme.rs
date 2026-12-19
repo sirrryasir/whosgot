@@ -6,6 +6,7 @@ use ratatui::style::{Color, Modifier, Style};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     Normal,
+    /// Rules and empty values only: dim text is too faint to read on many terminals.
     Muted,
     Selected,
     Marked,
@@ -15,8 +16,9 @@ pub enum Role {
     Ok,
     New,
     Gone,
-    Restricted,
     Accent,
+    /// The key of a key hint.
+    Key,
     /// Characters a filter word matched (spec 4.6).
     Match,
 }
@@ -76,8 +78,8 @@ impl Theme {
             Role::Gone => plain
                 .add_modifier(Modifier::DIM)
                 .add_modifier(Modifier::CROSSED_OUT),
-            Role::Restricted => plain.add_modifier(Modifier::DIM),
             Role::Accent => c(Color::Cyan),
+            Role::Key => plain.add_modifier(Modifier::BOLD),
             Role::Match => c(Color::Cyan).add_modifier(Modifier::UNDERLINED),
         }
     }

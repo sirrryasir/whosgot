@@ -1,12 +1,12 @@
-//! `whosgot free <port>...` (spec 5.3): make ports free by stopping whatever holds them.
+//! `whosgot stop <port>...`, alias `free` (spec 5.3): stop whatever holds these ports.
 
 use whosgot_core::engine::Depth;
 use whosgot_core::model::{ListenerId, Protocol};
 
 use super::{Ctx, Outcome, observe_view, stop};
-use crate::cli::{FreeArgs, ProtoArg};
+use crate::cli::{ProtoArg, StopPortsArgs};
 
-pub fn run(ctx: &Ctx, args: &FreeArgs) -> Outcome {
+pub fn run(ctx: &Ctx, args: &StopPortsArgs) -> Outcome {
     let mut config = ctx.config_strict()?;
     stop::apply_overrides(&mut config, &args.stop);
     let mut engine = ctx.engine(config.clone())?;

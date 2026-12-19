@@ -138,7 +138,8 @@ pub enum Command {
 #[derive(Debug, Clone)]
 pub enum Modal {
     None,
-    Help,
+    /// The key list, scrolled down this many lines.
+    Help(usize),
     Sort,
     Quick,
     Copy,
@@ -186,6 +187,8 @@ pub struct Counts {
     /// Rows shown if there were no filter.
     pub base: usize,
     pub hidden: usize,
+    /// Hidden rows the filter matches: they exist, but the list does not show them.
+    pub hidden_matches: usize,
     pub stale: usize,
     pub exposed: usize,
     pub restricted: usize,
@@ -551,16 +554,18 @@ impl App {
             }
         }
         let query = self.filter.query.clone();
+        let mut hidden_matches = 0;
         for (id, r) in &mut self.rows {
             if r.is_gone() {
                 continue;
             }
             let hidden_ok = include_hidden || !r.doc.hidden_by_default;
-            r.shown = hidden_ok
-                && match (&query, by_id.get(id.as_str())) {
-                    (Some(q), Some(l)) => q.matches(l, &snap),
-                    _ => true,
-                };
+            let matched = match (&query, by_id.get(id.as_str())) {
+                (Some(q), Some(l)) => q.matches(l, &snap),
+                _ => true,
+            };
+            r.shown = hidden_ok && matched;
+            hidden_matches += usize::from(query.is_some() && matched && !hidden_ok);
             r.others = r
                 .doc
                 .process
@@ -577,6 +582,7 @@ impl App {
             hidden: live()
                 .filter(|r| r.doc.hidden_by_default && !include_hidden)
                 .count(),
+            hidden_matches,
             stale: shown
                 .iter()
                 .filter(|r| r.doc.staleness.verdict == "stale")
@@ -1041,11 +1047,20 @@ impl App {
                 }
             }
             Action::MarkAll => {
-                let live: Vec<String> = self
-                    .visible_ids()
-                    .into_iter()
-                    .filter(|id| self.rows.get(id).is_some_and(|r| !r.is_gone()))
-                    .collect();
+                let mut live = self.visible_ids();
+                live.retain(|id| self.rows.get(id).is_some_and(|r| !r.is_gone()));
+                let before = live.len();
+                if let (Some(s), false) = (&self.snap, self.show_all) {
+                    live.retain(|id| !s.listeners.iter().any(|l| l.skip_in_bulk && l.id.0 == *id));
+                }
+                let left_out = before - live.len();
+                if left_out > 0 {
+                    let m = format!(
+                        "Left out {} a tool started. space marks one; a, then *, marks all.",
+                        plural(left_out, "listener", "listeners")
+                    );
+                    self.set_status(m, Role::Normal);
+                }
                 if live.iter().all(|id| self.marks.contains(id)) {
                     self.marks.clear();
                 } else {
@@ -1089,7 +1104,7 @@ impl App {
                 self.mouse = !self.mouse;
                 return vec![Command::Mouse(self.mouse)];
             }
-            Action::Help => self.modal = Modal::Help,
+            Action::Help => self.modal = Modal::Help(0),
             Action::Escape => {
                 if self.focus == Focus::Details {
                     self.focus = Focus::Table;
@@ -1108,7 +1123,7 @@ impl App {
 
     fn ask_elevate(&mut self) {
         if self.host.elevated {
-            self.set_status("whosgot is already elevated.", Role::Muted);
+            self.set_status("whosgot is already elevated.", Role::Normal);
         } else {
             self.modal = Modal::Elevate;
         }
@@ -1117,7 +1132,7 @@ impl App {
     /// `p`: one HTTP request to the row's port, run on the engine side (spec 4.10).
     fn probe(&mut self) -> Vec<Command> {
         if self.opts.http_probe.is_none() {
-            self.set_status("The HTTP probe is not available here.", Role::Muted);
+            self.set_status("The HTTP probe is not available here.", Role::Normal);
             return Vec::new();
         }
         let target = self
@@ -1125,15 +1140,15 @@ impl App {
             .filter(|r| !r.is_gone())
             .map(|r| (r.doc.id.clone(), r.doc.port, r.doc.protocol.clone()));
         let Some((id, port, proto)) = target else {
-            self.set_status("Nothing to probe here.", Role::Muted);
+            self.set_status("Nothing to probe here.", Role::Normal);
             return Vec::new();
         };
         if proto == "udp" {
-            self.set_status("The HTTP probe works on TCP listeners only.", Role::Muted);
+            self.set_status("The HTTP probe works on TCP listeners only.", Role::Normal);
             return Vec::new();
         }
         self.probes.insert(id.clone(), Probe::Running);
-        self.set_status(format!("Probing port {port}..."), Role::Muted);
+        self.set_status(format!("Probing port {port}..."), Role::Normal);
         vec![Command::Probe(id, port)]
     }
 
@@ -1195,7 +1210,7 @@ impl App {
         match self.cursor_row().and_then(|r| r.doc.url.clone()) {
             Some(u) if self.cursor_row().is_some_and(|r| !r.is_gone()) => vec![Command::Open(u)],
             _ => {
-                self.set_status("This row has no URL to open.", Role::Muted);
+                self.set_status("This row has no URL to open.", Role::Normal);
                 Vec::new()
             }
         }
@@ -1270,7 +1285,31 @@ impl App {
 
     // ------------------------------------------------------------ menus
 
+    fn scroll_help(&mut self, delta: isize) {
+        let max = crate::views::help::max_scroll(self.area());
+        if let Modal::Help(at) = &mut self.modal {
+            // A resize can leave it past the end.
+            *at = (*at).min(max).saturating_add_signed(delta).min(max);
+        }
+    }
+
     fn on_menu_key(&mut self, k: KeyEvent) -> Vec<Command> {
+        if matches!(self.modal, Modal::Help(_)) {
+            let half = (self.size.1 / 2) as isize;
+            let delta = match keymap::action(k) {
+                Some(Action::Down) => 1,
+                Some(Action::Up) => -1,
+                Some(Action::HalfDown) => half,
+                Some(Action::HalfUp) => -half,
+                Some(Action::First) => isize::MIN,
+                Some(Action::Last) => isize::MAX,
+                _ => 0,
+            };
+            if delta != 0 {
+                self.scroll_help(delta);
+                return Vec::new();
+            }
+        }
         let KeyCode::Char(c) = k.code else {
             if k.code == KeyCode::Esc || k.code == KeyCode::Enter {
                 self.modal = Modal::None;
@@ -1279,9 +1318,9 @@ impl App {
         };
         let modal = std::mem::replace(&mut self.modal, Modal::None);
         match modal {
-            Modal::Help => {
+            Modal::Help(at) => {
                 if !matches!(c, '?' | 'q') {
-                    self.modal = Modal::Help;
+                    self.modal = Modal::Help(at);
                 }
             }
             Modal::Sort => {
@@ -1355,7 +1394,7 @@ impl App {
                     .and_then(|p| p.cmdline.as_ref().map(|c| c.join(" "))),
             ),
             'd' => ("project path", d.project.as_ref().map(|p| p.root.clone())),
-            'k' => ("command", Some(format!("whosgot free {}", d.port))),
+            'k' => ("command", Some(format!("whosgot stop {}", d.port))),
             _ => return Vec::new(),
         };
         match text {
@@ -1366,7 +1405,7 @@ impl App {
             None => {
                 self.set_status(
                     format!("Nothing to copy: no {what} for this row."),
-                    Role::Muted,
+                    Role::Normal,
                 );
                 Vec::new()
             }
@@ -1403,7 +1442,7 @@ impl App {
     fn start_stop(&mut self, force: bool) -> Vec<Command> {
         let targets = self.stop_targets();
         if targets.is_empty() {
-            self.set_status("Nothing to stop here.", Role::Muted);
+            self.set_status("Nothing to stop here.", Role::Normal);
             return Vec::new();
         }
         let opts = StopOptions {
@@ -1432,7 +1471,7 @@ impl App {
         if plan.units.is_empty() {
             d.lines = vec![stop_dialog::DLine {
                 text: "Nothing to stop. The listener is gone.".into(),
-                role: Role::Muted,
+                role: Role::Normal,
                 right: None,
             }];
             d.keys = "n  close".into();
@@ -1570,11 +1609,14 @@ impl App {
         };
         let mut stale = Vec::new();
         let mut bad = Vec::new();
-        let mut ok = 0;
+        let mut ok = BTreeSet::new();
         for (u, o) in plan.units.iter().zip(&report.units) {
             let p = u.port;
             match o {
-                UnitOutcome::Stopped | UnitOutcome::AlreadyGone => ok += 1,
+                UnitOutcome::Stopped => ok.extend(&u.ports),
+                UnitOutcome::AlreadyGone => {
+                    ok.insert(p);
+                }
                 UnitOutcome::StalePlan => stale.push(u.target.clone()),
                 UnitOutcome::Refused(r) => {
                     bad.push(format!(
@@ -1604,13 +1646,14 @@ impl App {
         }
         if !bad.is_empty() {
             self.set_status(bad.join("; "), Role::Alert);
-        } else if ok > 0 {
-            let m = if ok == 1 {
-                "Stopped. The port is free.".to_string()
+        } else if !ok.is_empty() {
+            let free = if ok.len() == 1 {
+                "The port is free."
             } else {
-                format!("Stopped {}.", plural(ok, "listener", "listeners"))
+                "The ports are free."
             };
-            self.set_status(m, Role::Ok);
+            let ports: Vec<String> = ok.iter().map(u16::to_string).collect();
+            self.set_status(format!("Stopped {}. {free}", ports.join(", ")), Role::Ok);
         }
         self.dirty = true;
         if stale.is_empty() {
@@ -1636,6 +1679,8 @@ impl App {
                     -3
                 };
                 if !matches!(self.modal, Modal::None) {
+                    self.scroll_help(d);
+                    self.dirty = true;
                     return Vec::new();
                 }
                 if matches!(hit(self, m.column, m.row), Hit::Details) {

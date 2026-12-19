@@ -7,11 +7,11 @@ use crate::error::ConfigError;
 use crate::model::{Category, Confidence, FrameworkKind, OriginKind};
 
 /// The embedded rule file, for `whosgot config rules`.
-pub const BUILTIN_FRAMEWORKS: &str = include_str!("../../../rules/frameworks.toml");
+pub const BUILTIN_FRAMEWORKS: &str = include_str!("../rules/frameworks.toml");
 /// The embedded rule file, for `whosgot config rules`.
-pub const BUILTIN_ORIGINS: &str = include_str!("../../../rules/origins.toml");
+pub const BUILTIN_ORIGINS: &str = include_str!("../rules/origins.toml");
 /// The embedded rule file, for `whosgot config rules`.
-pub const BUILTIN_PROTECTED: &str = include_str!("../../../rules/protected.toml");
+pub const BUILTIN_PROTECTED: &str = include_str!("../rules/protected.toml");
 
 /// Matches a tool process (IDE, agent, browser, language server) by name or marker variable.
 #[derive(Debug, Clone, Default, PartialEq)]

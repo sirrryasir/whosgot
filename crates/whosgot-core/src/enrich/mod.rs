@@ -191,7 +191,7 @@ pub fn run(raw: &RawSnapshot, ctx: &mut EnrichContext<'_>) -> Snapshot {
             ancestors: chain,
             ephemeral_from: category::ephemeral_start(&raw.host.os),
         };
-        (l.category, l.hidden_by_default) = category::classify(l, proc, &chain);
+        (l.category, l.hidden_by_default, l.skip_in_bulk) = category::classify(l, proc, &chain);
     }
     drop(by_pid);
     diagnostics.extend(raw.diagnostics.iter().cloned());

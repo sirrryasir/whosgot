@@ -399,7 +399,160 @@ fn who_container_row() {
     insta::assert_snapshot!("who_5433", o.stdout);
 }
 
-// ---------------------------------------------------------------- free, kill
+#[test]
+fn ls_says_when_a_filter_matches_only_hidden_rows() {
+    let o = run(&["ls", "--port", "41055"]);
+    assert_eq!(o.stdout, "");
+    assert_eq!(o.stderr, "0 listeners. 1 hidden (use --all).\n");
+}
+
+#[test]
+fn the_orphan_mark_means_what_the_orphaned_filter_means() {
+    let env = Env::new();
+    let row = |env: &Env, args: &[&str]| {
+        let o = env.run(&[&["ls", "--port", "3210"], args].concat());
+        o.stdout.lines().nth(1).unwrap_or_default().to_string()
+    };
+    assert!(row(&env, &[]).contains("claude-code \u{2020}"));
+    assert!(row(&env, &["--ascii"]).contains("claude-code ~"));
+    assert!(row(&env, &["--orphaned"]).contains("claude-code"));
+    // The session is gone but the parent shell is not: not orphaned, so no mark.
+    let text = std::fs::read_to_string(laptop()).unwrap();
+    let file = env.tmp.path().join("parented.toml");
+    let parented = text.replace("pid = 47001\nppid = 1\n", "pid = 47001\nppid = 1600\n");
+    assert_ne!(text, parented);
+    std::fs::write(&file, parented).unwrap();
+    let env = Env::with(file);
+    assert!(env.run(&["who", "3210"]).stdout.contains("session ended"));
+    let r = row(&env, &["--ascii"]);
+    assert!(r.contains("claude-code ") && !r.contains('~'), "{r}");
+    assert_eq!(row(&env, &["--orphaned"]), "");
+}
+
+// ---------------------------------------------------------------- stop, free, kill
+
+#[test]
+fn stop_and_its_alias_free_are_the_same_command() {
+    // Same output, exit code and confirmation, for a stop, a dry run, a refusal and an error.
+    for rest in [
+        &["3210", "--yes"][..],
+        &["3210", "--dry-run"],
+        &["3210"],
+        &["41055", "--yes"],
+        &["4000"],
+        &["abc"],
+        &[],
+    ] {
+        let of = |name| run(&[&[name][..], rest].concat());
+        let (stop, free) = (of("stop"), of("free"));
+        assert_eq!(stop.code, free.code, "{rest:?}");
+        assert_eq!(clean(&stop.stdout), clean(&free.stdout), "{rest:?}");
+        assert_eq!(stop.stderr, free.stderr, "{rest:?}");
+    }
+    let o = run(&["stop", "3210", "--yes", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert_eq!(o.json()["report"]["units"][0]["result"], "stopped");
+}
+
+#[test]
+fn a_bare_port_is_who() {
+    for (bare, who) in [
+        (&["3210"][..], &["who", "3210"][..]),
+        (&["3210", "3212"], &["who", "3210", "3212"]),
+        (
+            &["3210", "--proto", "tcp"],
+            &["who", "3210", "--proto", "tcp"],
+        ),
+        (&["4000"], &["who", "4000"]),
+        (&["0"], &["who", "0"]),
+        (&["70000"], &["who", "70000"]),
+        (&["99999999999999999999"], &["who", "99999999999999999999"]),
+        (&["3210", "stop"], &["who", "3210", "stop"]),
+        (&["3210", "--yes"], &["who", "3210", "--yes"]),
+    ] {
+        let env = Env::new();
+        let (b, w) = (env.run(bare), env.run(who));
+        assert_eq!(b.code, w.code, "{bare:?}");
+        assert_eq!(b.stdout, w.stdout, "{bare:?}");
+        assert_eq!(b.stderr, w.stderr, "{bare:?}");
+        // Nothing was signalled: a stop always leaves a line in the action log.
+        assert!(!env.state().join("actions.log").exists(), "{bare:?}");
+    }
+    assert!(run(&["70000"]).stderr.contains("70000"));
+    assert_eq!(run(&["70000"]).code, 2);
+}
+
+#[test]
+fn a_bare_port_takes_global_flags_on_both_sides() {
+    for args in [
+        &["3210", "--json"][..],
+        &["--json", "3210"],
+        &["--color", "never", "-a", "3210", "--json"],
+        &["--color=never", "3210", "--json"],
+    ] {
+        let o = run(args);
+        assert_eq!(o.code, 0, "{args:?}: {}", o.stderr);
+        let v = o.json();
+        schema_check("WhoDoc", &v);
+        assert_eq!(v["results"][0]["port"], 3210, "{args:?}");
+    }
+}
+
+#[test]
+fn an_unknown_word_is_still_an_unknown_command() {
+    let o = run(&["foo"]);
+    assert_eq!(o.code, 2);
+    assert!(
+        o.stderr.contains("unrecognized subcommand 'foo'"),
+        "{}",
+        o.stderr
+    );
+    let o = run(&["stpo", "3210"]);
+    assert_eq!(o.code, 2);
+    assert!(o.stderr.contains("'stop'"), "{}", o.stderr);
+}
+
+#[test]
+fn help_ends_with_examples_that_parse() {
+    for cmd in [&[][..], &["stop"], &["free"], &["who"], &["ls"]] {
+        let h = run(&[cmd, &["--help"]].concat());
+        assert_eq!(h.code, 0);
+        let (_, ex) = h.stdout.split_once("Examples:\n").expect("examples");
+        let lines: Vec<&str> = ex.lines().filter(|l| !l.trim().is_empty()).collect();
+        assert!((3..=5).contains(&lines.len()), "{cmd:?}: {lines:?}");
+        for l in lines {
+            let line = l.split("  #").next().unwrap().trim();
+            let words: Vec<String> = shell_words(line);
+            assert_eq!(words[0], "whosgot", "{l}");
+            let mut args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+            if args.is_empty() {
+                continue;
+            }
+            // --help parses the command word; the flags are checked by running read-only ones.
+            if args.contains(&"stop") && !args.contains(&"--dry-run") {
+                args.push("--dry-run");
+            }
+            let o = run(&args);
+            assert!([0, 3].contains(&o.code), "{l}: {}", o.stderr);
+        }
+    }
+    let h = run(&["--help"]);
+    assert!(h.stdout.contains("[alias: free]"), "{}", h.stdout);
+}
+
+/// Splits an example line on spaces, keeping a quoted part whole.
+fn shell_words(line: &str) -> Vec<String> {
+    line.split('\'')
+        .enumerate()
+        .flat_map(|(i, part)| -> Vec<String> {
+            if i % 2 == 1 {
+                vec![part.into()]
+            } else {
+                part.split_whitespace().map(Into::into).collect()
+            }
+        })
+        .collect()
+}
 
 #[test]
 fn free_process_json_stop_doc() {
@@ -548,6 +701,122 @@ fn secrets_in_the_plan_are_redacted() {
     assert!(!j.stdout.contains("hunter2secret"));
     let raw = env.run(&["free", "3210", "--dry-run", "--no-redact"]);
     assert!(raw.stdout.contains("hunter2secret"));
+}
+
+#[test]
+fn stop_names_every_port_of_a_container() {
+    let o = run(&["stop", "9001", "--yes"]);
+    assert_eq!(o.code, 0, "{}", o.stderr);
+    assert!(
+        o.stdout.contains("This also frees port 9000."),
+        "{}",
+        o.stdout
+    );
+    assert!(
+        o.stdout.contains("Stopped. Ports 9000, 9001 are free."),
+        "{}",
+        o.stdout
+    );
+    let v = run(&["stop", "9001", "--dry-run", "--json"]).json();
+    schema_check("StopDoc", &v);
+    assert_eq!(
+        v["plan"]["units"][0]["ports"],
+        serde_json::json!([9001, 9000])
+    );
+}
+
+/// The laptop, plus a helper of the agent in `shop/web` on an ephemeral port, stale by its age.
+fn with_agent_helper() -> Env {
+    let text = std::fs::read_to_string(laptop()).unwrap()
+        + r#"
+[[snapshot.socket]]
+protocol = "tcp"
+local = "127.0.0.1:43117"
+state = "listen"
+inode = 943117
+uid = 1000
+holders = [43999]
+
+[[snapshot.process]]
+pid = 43999
+ppid = 48102
+start_raw = 1796700900
+started_at = "2026-12-08T02:00:00Z"
+name = "node"
+user = "dev"
+uid = 1000
+cmdline = ["node", "node_modules/.bin/eslint-server.js"]
+cwd = "fixtures/projects/shop/web"
+env_markers = ["CLAUDECODE"]
+"#;
+    let mut env = Env::new();
+    std::fs::write(
+        env.state().join("ledger.json"),
+        r#"{"entries":{"tcp:43117:43999:1796700900":{"first_seen":"2026-12-06T02:00:00Z","last_seen":"2026-12-08T14:16:00Z","last_active_at":null,"samples":400}}}"#,
+    )
+    .unwrap();
+    env.scenario = env.tmp.path().join("helper.toml");
+    std::fs::write(&env.scenario, text).unwrap();
+    env
+}
+
+/// The ports a dry run of these arguments would stop.
+fn planned(env: &Env, args: &[&str]) -> (Vec<u64>, Out) {
+    let o = env.run(&[args, &["--dry-run", "--json"]].concat());
+    let ports = if o.stdout.is_empty() {
+        Vec::new()
+    } else {
+        let v = o.json();
+        let units = v["plan"]["units"].as_array().unwrap().clone();
+        units
+            .iter()
+            .map(|u| u["ports"][0].as_u64().unwrap())
+            .collect()
+    };
+    (ports, o)
+}
+
+#[test]
+fn stop_kill_by_filter_leaves_out_an_agents_helper_unless_all() {
+    let env = with_agent_helper();
+    assert!(env.run(&["ls"]).stdout.contains("43117"), "it is visible");
+    for sel in [["--project", "shop-web"], ["--origin", "claude-code"]] {
+        let args = ["kill", sel[0], sel[1]];
+        let (ports, o) = planned(&env, &args);
+        assert!(
+            ports.contains(&3210) && !ports.contains(&43117),
+            "{ports:?}"
+        );
+        assert!(o.stderr.contains("Left out 1 listener"), "{}", o.stderr);
+        assert!(o.stderr.contains("--all"), "{}", o.stderr);
+        let (ports, o) = planned(&env, &[&args[..], &["--all"]].concat());
+        assert!(ports.contains(&43117), "{ports:?}");
+        assert!(!o.stderr.contains("Left out"), "{}", o.stderr);
+    }
+    // Only the helper matches: nothing to stop, and the reason is said.
+    let o = env.run(&["kill", "--port", "43117", "--yes"]);
+    assert_eq!(o.code, 3);
+    assert!(o.stderr.contains("Left out 1 listener"), "{}", o.stderr);
+    // Named by port or pid, it stops.
+    assert_eq!(planned(&env, &["stop", "43117"]).0, [43117]);
+    assert_eq!(planned(&env, &["kill", "--pid", "43999"]).0, [43117]);
+}
+
+#[test]
+fn stop_stale_kill_leaves_out_an_agents_helper_unless_all() {
+    let env = with_agent_helper();
+    let listed = env.run(&["stale"]);
+    assert!(listed.stdout.contains("43117"), "{}", listed.stdout);
+    let (ports, o) = planned(&env, &["stale", "--kill"]);
+    assert!(!ports.contains(&43117), "{ports:?}");
+    assert!(o.stderr.contains("Left out 1 listener"), "{}", o.stderr);
+    let o = env.run(&["stale", "--kill", "--yes"]);
+    assert_eq!(
+        (o.code, o.stdout.as_str()),
+        (0, "No other stale listeners.\n")
+    );
+    let (ports, _) = planned(&env, &["stale", "--kill", "--all"]);
+    assert!(ports.contains(&43117), "{ports:?}");
 }
 
 // ---------------------------------------------------------------- stale

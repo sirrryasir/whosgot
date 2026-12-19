@@ -9,12 +9,42 @@ pub fn duration(s: &str) -> Result<Duration, String> {
     humantime::parse_duration(s).map_err(|e| format!("not a duration ({e}); use 500ms, 5s or 2m"))
 }
 
+const EXAMPLES: &str = "\
+Examples:
+  whosgot                        # live view of every dev server
+  whosgot 3000                   # what holds port 3000 (same as `whosgot who 3000`)
+  whosgot stop 3000              # stop it, after showing what will be signalled
+  whosgot ls --origin agent      # only servers started by coding agents
+  whosgot find-free --near 3000  # the closest free port";
+
+const LS_EXAMPLES: &str = "\
+Examples:
+  whosgot ls --project .                      # the project of this directory
+  whosgot ls --port 3000-3999                 # a range of ports
+  whosgot ls --filter 'origin:claude up>2h'   # the query language of the TUI filter
+  whosgot ls --all --json                     # everything, for scripts";
+
+const WHO_EXAMPLES: &str = "\
+Examples:
+  whosgot who 3000                     # or just: whosgot 3000
+  whosgot who 3000 5432                # several ports
+  whosgot who 3000 --probe             # also ask the server for GET /
+  whosgot who 3000 --fields pid,app    # plain values, for scripts";
+
+const STOP_EXAMPLES: &str = "\
+Examples:
+  whosgot stop 3000             # show the plan, ask, then stop
+  whosgot stop 3000 --dry-run   # only show the plan
+  whosgot stop 3000 5173 --yes  # two ports, without asking
+  whosgot stop 3000 --now       # skip the graceful step";
+
 #[derive(Parser, Debug)]
 #[command(
     name = "whosgot",
     version,
     about = "See what holds your local dev ports, and stop it safely",
-    disable_help_subcommand = true
+    disable_help_subcommand = true,
+    after_help = EXAMPLES
 )]
 pub struct Cli {
     #[command(flatten)]
@@ -200,7 +230,7 @@ pub struct ShapeArgs {
     pub group: Option<GroupBy>,
 }
 
-/// Flags shared by `free`, `kill` and `stale --kill`.
+/// Flags shared by `stop`, `kill` and `stale --kill`.
 #[derive(Args, Debug, Clone, Default)]
 pub struct StopArgs {
     /// Do not ask; required when stdin is not a terminal
@@ -259,8 +289,8 @@ pub struct WhoArgs {
 }
 
 #[derive(Args, Debug, Clone)]
-pub struct FreeArgs {
-    /// Ports to make free
+pub struct StopPortsArgs {
+    /// Ports to stop
     #[arg(required = true, value_parser = clap::value_parser!(u16).range(1..))]
     pub ports: Vec<u16>,
     /// tcp or udp; default both
@@ -472,12 +502,14 @@ pub enum LeasesCmd {
 #[derive(Subcommand, Debug)]
 pub enum Command {
     /// List listeners
-    #[command(alias = "list")]
+    #[command(alias = "list", after_help = LS_EXAMPLES)]
     Ls(LsArgs),
     /// Explain what holds a port
+    #[command(after_help = WHO_EXAMPLES)]
     Who(WhoArgs),
-    /// Make ports free by stopping whatever holds them
-    Free(FreeArgs),
+    /// Stop whatever holds these ports
+    #[command(visible_alias = "free", after_help = STOP_EXAMPLES)]
+    Stop(StopPortsArgs),
     /// Stop listeners chosen by filter or by pid
     Kill(KillArgs),
     /// List idle and stale listeners with reasons

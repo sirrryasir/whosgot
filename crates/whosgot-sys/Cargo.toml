@@ -4,7 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Internals of whosgot, no API promise: operating system probes and actuators"
+# Tests need fixtures from the repository root, which are not in the package.
+exclude = ["tests/"]
 
 [features]
 # Run the tests that touch the real OS (spawn listeners, signal processes).

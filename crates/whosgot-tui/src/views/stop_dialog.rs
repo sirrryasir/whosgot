@@ -1,6 +1,8 @@
 //! The stop confirmation (spec 4.5): the core's stop plan rendered as text. The text is built
 //! once when the plan arrives and then frozen, so a refresh cannot change what `y` confirms.
 
+use std::collections::BTreeSet;
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use whosgot_core::model::{ListenerId, ProcKey, ServiceManager, ServiceUnit, Snapshot};
@@ -71,7 +73,7 @@ impl StopDialog {
             phase: Phase::Planning,
             plan: None,
             title,
-            lines: vec![DLine::new("Checking what a stop would do...", Role::Muted)],
+            lines: vec![DLine::new("Checking what a stop would do...", Role::Normal)],
             keys: "n  cancel".into(),
             all_refused: false,
             has_compose: false,
@@ -184,6 +186,20 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
     if multi {
         out.push(DLine::new(format!("Port {}", u.port), Role::Accent));
     }
+    // The reason comes first: on a small terminal the rest is below the fold.
+    if let Some(r) = &u.refusal {
+        out.push(DLine::new(tui_message(r, u.service.as_ref()), Role::Alert));
+        if let Some(s) = u
+            .service
+            .as_ref()
+            .filter(|_| r.code != RefusalCode::ServiceManaged)
+        {
+            out.push(DLine::new(managed_by(s), Role::Normal));
+        }
+        if row.is_some() {
+            out.push(DLine::new("", Role::Normal));
+        }
+    }
     if let Some(r) = row {
         let d = &r.doc;
         let bind = d.binds.first().map_or_else(
@@ -224,18 +240,10 @@ fn unit_lines(u: &StopUnit, plan: &StopPlan, cx: &Ctx<'_>, multi: bool, out: &mu
             out.push(DLine::new(s.trim().to_string(), Role::Normal));
         }
     }
-    out.push(DLine::new("", Role::Normal));
-    if let Some(r) = &u.refusal {
-        out.push(DLine::new(tui_message(r, u.service.as_ref()), Role::Alert));
-        if let Some(s) = u
-            .service
-            .as_ref()
-            .filter(|_| r.code != RefusalCode::ServiceManaged)
-        {
-            out.push(DLine::new(managed_by(s), Role::Normal));
-        }
+    if u.refusal.is_some() {
         return;
     }
+    out.push(DLine::new("", Role::Normal));
     if let Some(c) = &u.container {
         let d = row.and_then(|r| r.doc.container.as_ref());
         let name = d.map_or(c.id.0.chars().take(12).collect(), |c| c.name.clone());
@@ -328,9 +336,17 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
     let all_refused = run.is_empty();
     let procs: usize = run.iter().map(|u| u.processes.len()).sum();
     let conts = run.iter().filter(|u| u.container.is_some()).count();
-    if multi && !all_refused {
-        lines.push(DLine::new("", Role::Normal));
-        let mut t = plural(procs, "process", "processes");
+    let ports: BTreeSet<u16> = run.iter().flat_map(|u| u.ports.iter().copied()).collect();
+    if !all_refused && (multi || ports.len() > 1) {
+        let names: Vec<String> = ports.iter().map(u16::to_string).collect();
+        let mut t = format!(
+            "Stops {} ({})",
+            plural(ports.len(), "port", "ports"),
+            names.join(", ")
+        );
+        if procs > 0 {
+            t.push_str(&format!(", {}", plural(procs, "process", "processes")));
+        }
         if conts > 0 {
             t.push_str(&format!(", {}", plural(conts, "container", "containers")));
         }
@@ -338,7 +354,9 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
         if refused > 0 {
             t.push_str(&format!(" ({refused} refused)"));
         }
-        lines.push(DLine::new(format!("Total: {t}"), Role::Accent));
+        // First, so it is on screen however long the list is.
+        let total = [DLine::new(t, Role::Accent), DLine::new("", Role::Normal)];
+        lines.splice(0..0, total);
     }
     let has_compose = run.iter().any(|u| {
         u.container.is_some()
@@ -349,11 +367,20 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
                     .is_some_and(|c| c.compose.is_some())
             })
     });
-    let can_elevate = plan.units.iter().any(|u| {
-        u.refusal
-            .as_ref()
-            .is_some_and(|r| matches!(r.code, RefusalCode::OtherUser | RefusalCode::NeedsElevation))
-    });
+    let can_elevate =
+        plan.units.iter().any(|u| {
+            u.refusal.as_ref().is_some_and(|r| match r.code {
+                RefusalCode::OtherUser | RefusalCode::NeedsElevation => true,
+                // Elevated, whosgot may see the holder. Not when the listener itself is gone.
+                RefusalCode::UnknownOwner => {
+                    !cx.snap.host.elevated
+                        && cx.snap.listeners.iter().any(|l| {
+                            l.id == u.target && l.process.is_none() && l.container.is_none()
+                        })
+                }
+                _ => false,
+            })
+        });
     let title = match (plan.units.as_slice(), all_refused) {
         ([u], true) => format!("Cannot stop port {}", u.port),
         ([u], false) => format!("Stop port {}", u.port),
@@ -411,7 +438,7 @@ fn dialog_width(area: Rect) -> u16 {
 
 /// Text lines wrapped to what fits at this dialog width. Lines that start with spaces (the
 /// process list) or carry a right-hand note are cut, not wrapped.
-fn wrap(s: &str, w: usize) -> Vec<String> {
+pub fn wrap(s: &str, w: usize) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     for word in s.split(' ') {
@@ -499,7 +526,7 @@ pub fn render(d: &StopDialog, area: Rect, buf: &mut Buffer, theme: Theme) {
         );
         if let Some(rt) = &l.right {
             let x = inner.right().saturating_sub(width_of(rt) as u16 + 2);
-            put(buf, x, y, rt, theme.style(Role::Muted), inner.right());
+            put(buf, x, y, rt, theme.style(Role::Normal), inner.right());
         }
     }
     if lines.len() > room + d.scroll {
@@ -510,7 +537,7 @@ pub fn render(d: &StopDialog, area: Rect, buf: &mut Buffer, theme: Theme) {
                 .bottom()
                 .saturating_sub(2 + key_lines.len().max(1) as u16),
             "j k scroll",
-            theme.style(Role::Muted),
+            theme.style(Role::Normal),
             inner.right(),
         );
     }

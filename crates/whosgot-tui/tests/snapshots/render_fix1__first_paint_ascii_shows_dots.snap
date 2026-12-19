@@ -2,20 +2,20 @@
 source: crates/whosgot-tui/tests/render_fix1.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
 ----------------------------------------------------------------------------------------------------
-   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
- > 3000      all !    .             .               .              -        .            0 root
-   3001      all !    .             .               .              -        .            0 root
-   3100      local    .             .               .              1h 16m   .            1 dev
-   3210      local    .             .               .              1h 16m   .            0 dev
-   3211      all !    .             .               .              1h 16m   .            0 dev
-   3212      local    .             .               .              1h 16m   .            3 dev
-   3773      local    .             .               .              1h 16m   .            0 dev
-   5433      local    .             .               .              -        .            0 root
-   9000      all !    .             .               .              -        .            0 root
-   9001      all !    .             .               .              -        .            0 root
-   46363     local    .             .               .              1h 16m   .            0 dev
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+ > 3000       all !     .               .                  .               -        .             0
+   3001       all !     .               .                  .               -        .             0
+   3100       local     .               .                  .               1h 16m   .             1
+   3210       local     .               .                  .               1h 16m   .             0
+   3211       all !     .               .                  .               1h 16m   .             0
+   3212       local     .               .                  .               1h 16m   .             3
+   3773       local     .               .                  .               1h 16m   .             0
+   5433       local     .               .                  .               -        .             0
+   9000       all !     .               .                  .               -        .             0
+   9001       all !     .               .                  .               -        .             0
+   46363      local     .               .                  .               1h 16m   .             0
 
 
 

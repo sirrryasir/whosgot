@@ -2,20 +2,20 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: "format!(\"{}\\n{}\", buf_text(&buf), style_dump(&buf, h.app.theme))"
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
-   3000      all !    shop          web (container) compose        -                     0 root
-   3001      all !    shop          api (container) compose        -                     0 root
-   3100      local    docs-site     Vite            vscode         1h 16m   active       1 dev
-   3210      local    shop-web      Next.js 16      claude-code †  1h 16m                0 dev
-   3211      all !    shop-ml       Uvicorn         tmux           1h 16m                0 dev
-  *3212      local    shop-web@fix… Next.js 16      claude-code    1h 16m   active       3 dev
- > 3773      local    -             t3-server       systemd        1h 16m                0 dev
-   5433      local    shop          PostgreSQL 16 … compose        -                     0 root
-   9000      all !    shop          MinIO (contain… compose        -                     0 root
-   9001      all !    shop          MinIO (contain… compose        -                     0 root
-   46363     local    -             Vite            vscode         1h 16m                0 dev
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+   3000       all !     shop            web (container)    compose         -                      0
+   3001       all !     shop            api (container)    compose         -                      0
+   3100       local     docs-site       Vite               vscode          1h 16m   active        1
+   3210       local     shop-web        Next.js 16         claude-code †   1h 16m                 0
+   3211       all !     shop-ml         Uvicorn            tmux            1h 16m                 0
+  *3212       local     shop-web@fix-…  Next.js 16         claude-code     1h 16m   active        3
+ > 3773       local     -               t3-server          systemd         1h 16m                 0
+   5433       local     shop            PostgreSQL 16 (c…  compose         -                      0
+   9000       all !     shop            MinIO (container)  compose         -                      0
+   9001       all !     shop            MinIO (container)  compose         -                      0
+   46363      local     -               Vite               vscode          1h 16m                 0
 
 
 
@@ -33,31 +33,35 @@ expression: "format!(\"{}\\n{}\", buf_text(&buf), style_dump(&buf, h.app.theme))
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
 
- 0  91..99  muted|restricted
- 1   0..100 muted|restricted
- 2   3..8   muted|restricted
- 2  13..17  muted|restricted
- 2  22..29  muted|restricted
- 2  36..39  muted|restricted
- 2  52..58  muted|restricted
- 2  67..69  muted|restricted
- 2  76..81  muted|restricted
- 2  85..89  muted|restricted
- 2  91..95  muted|restricted
- 3  13..18  warn|stale
- 4  13..18  warn|stale
- 5  76..82  ok
- 7  13..18  warn|stale
- 8   2..7   marked|new
- 8  13..18  marked|new
- 8  22..35  marked|new
- 8  36..46  marked|new
- 8  52..63  marked|new
- 8  67..73  marked|new
- 8  76..82  marked|new ok
- 8  89..90  marked|new
- 8  91..94  marked|new
+ 1   0..100 muted
+ 3  14..19  warn|stale
+ 3  75..76  muted
+ 4  14..19  warn|stale
+ 4  75..76  muted
+ 5  84..90  ok
+ 7  14..19  warn|stale
+ 8   2..7   marked|new|key
+ 8  14..19  marked|new|key
+ 8  24..38  marked|new|key
+ 8  40..50  marked|new|key
+ 8  59..70  marked|new|key
+ 8  75..81  marked|new|key
+ 8  84..90  marked|new|key ok
+ 8  98..99  marked|new|key
  9   0..100 selected
-11  13..18  warn|stale
-12  13..18  warn|stale
-28   0..100 muted|restricted
+10  75..76  muted
+11  14..19  warn|stale
+11  75..76  muted
+12  14..19  warn|stale
+12  75..76  muted
+13  24..25  muted
+28   0..100 muted
+29   1..2   marked|new|key
+29  12..13  marked|new|key
+29  21..26  marked|new|key
+29  37..38  marked|new|key
+29  46..47  marked|new|key
+29  55..56  marked|new|key
+29  64..65  marked|new|key
+29  77..78  marked|new|key
+29  86..87  marked|new|key

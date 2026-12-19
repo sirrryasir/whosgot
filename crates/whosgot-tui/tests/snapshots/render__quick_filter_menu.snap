@@ -2,20 +2,20 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
- > 3000      all !    -             web (container) compose        -                     0 root
-   3001      all !    -             api (container) compose        -                     0 root
-   3100      local    -             Vite            vscode         1h 16m   active       1 dev
-   3210      local    -             Next.js 16      claude-code †  1h 16m                0 dev
-   3211      all !    -             Uvicorn         tmux           1h 16m                0 dev
-   3212      local    -             Next.js 16      claude-code    1h 16m   active       3 dev
-   3773      local    -             t3-server       systemd        1h 16m                0 dev
-   5433      local    -             P┌─ Quick filter ─────────┐    -                     0 root
-   9000      all !    -             M│                        │    -                     0 root
-   9001      all !    -             M│  s  stale              │    -                     0 root
-   46363     local    -             V│  e  exposed            │    1h 16m                0 dev
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+ > 3000       all !     -               web (container)    compose         -                      0
+   3001       all !     -               api (container)    compose         -                      0
+   3100       local     -               Vite               vscode          1h 16m   active        1
+   3210       local     -               Next.js 16         claude-code †   1h 16m                 0
+   3211       all !     -               Uvicorn            tmux            1h 16m                 0
+   3212       local     -               Next.js 16         claude-code     1h 16m   active        3
+   3773       local     -               t3-server          systemd         1h 16m                 0
+   5433       local     -            ┌─ Quick filter ─────────┐ose         -                      0
+   9000       all !     -            │                        │ose         -                      0
+   9001       all !     -            │  s  stale              │ose         -                      0
+   46363      local     -            │  e  exposed            │de          1h 16m                 0
                                      │  o  orphaned           │
                                      │  c  containers         │
                                      │  m  mine               │

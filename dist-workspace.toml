@@ -34,16 +34,19 @@ cargo-cyclonedx = true
 # `steps.cargo-cyclonedx.output.paths` (no such property, so the SBOMs were never uploaded);
 # it is `outputs.paths`. allow-dirty keeps dist from undoing that; rerun `dist generate`
 # and reapply the fix when dist changes.
-allow-dirty = ["ci"]
+# msi: crates/whosgot/wix/main.wxs has the licence files added by hand.
+allow-dirty = ["ci", "msi"]
 # Steps run in every build job before dist builds (.github/build-setup.yml): the repository
 # gate (fmt, clippy, tests, real-OS tests), so no tag is built from a commit that fails it,
-# then the man page and completions (spec 11.2) from the binary's own clap definition.
+# then the man page and completions (spec 11.2) from the binary's own clap definition, and the
+# licences of the bundled crates (`cargo xtask notices`).
 # (A plan-jobs gate is not used: dist 0.34 writes an invalid `uses: $/...` for it.)
 github-build-setup = "../build-setup.yml"
 include = ["target/dist-extra/"]
 
 [dist.github-custom-runners]
-aarch64-unknown-linux-gnu = "ubuntu-24.04-arm"
-aarch64-unknown-linux-musl = "ubuntu-24.04-arm"
+# 22.04, like dist's x86_64 default: the glibc of the runner is the oldest one the binary runs on.
+aarch64-unknown-linux-gnu = "ubuntu-22.04-arm"
+aarch64-unknown-linux-musl = "ubuntu-22.04-arm"
 x86_64-apple-darwin = "macos-15-intel"
 aarch64-pc-windows-msvc = "windows-11-arm"

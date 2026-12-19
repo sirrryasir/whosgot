@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use whosgot_core::schema::{ListenerDoc, ReasonDoc};
+use whosgot_core::schema::{ListenerDoc, ProcessDoc, ReasonDoc};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Style {
@@ -11,9 +11,9 @@ pub struct Style {
 }
 
 impl Style {
-    /// Marker after an origin whose starting session has ended.
-    pub fn ended(&self) -> &'static str {
-        if self.ascii { "*" } else { "\u{2020}" }
+    /// Marker after an origin whose starter is gone, as in the TUI (spec 4.8).
+    pub fn orphan(&self) -> &'static str {
+        if self.ascii { "~" } else { "\u{2020}" }
     }
 
     pub fn paint(&self, code: Option<&str>, text: &str) -> String {
@@ -111,7 +111,7 @@ pub fn table(headers: Option<&[&str]>, rows: &[Vec<Cell>], right: &[usize], st: 
     s
 }
 
-/// `Next.js 16`, `api (container)`, or the process name.
+/// `Next.js 16`, `api (container)`, or the process label.
 pub fn app(d: &ListenerDoc) -> String {
     let base = d.framework.as_ref().map(|f| {
         let major = f.version.as_deref().and_then(|v| v.split('.').next());
@@ -129,7 +129,7 @@ pub fn app(d: &ListenerDoc) -> String {
         (None, None) => d
             .process
             .as_ref()
-            .map_or_else(|| "-".into(), |p| p.name.clone()),
+            .map_or_else(|| "-".into(), ProcessDoc::label),
     }
 }
 
@@ -145,9 +145,10 @@ pub fn bind(d: &ListenerDoc) -> &str {
 
 pub fn origin(d: &ListenerDoc, st: &Style) -> String {
     let id = d.origin.id.clone().unwrap_or_else(|| d.origin.kind.clone());
-    match &d.origin.session {
-        Some(s) if !s.alive => format!("{id} {}", st.ended()),
-        _ => id,
+    if d.origin.orphaned {
+        format!("{id} {}", st.orphan())
+    } else {
+        id
     }
 }
 

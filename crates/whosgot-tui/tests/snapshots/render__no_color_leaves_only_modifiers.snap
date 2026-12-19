@@ -1,27 +1,30 @@
 ---
 source: crates/whosgot-tui/tests/render.rs
-assertion_line: 293
 expression: dump
 ---
- 0  91..99  muted|restricted
- 1   0..100 muted|restricted
- 2   3..8   muted|restricted
- 2  13..17  muted|restricted
- 2  22..29  muted|restricted
- 2  36..39  muted|restricted
- 2  52..58  muted|restricted
- 2  67..69  muted|restricted
- 2  76..81  muted|restricted
- 2  85..89  muted|restricted
- 2  91..95  muted|restricted
- 8   2..7   marked|alert|new
- 8  13..18  marked|alert|new
- 8  22..35  marked|alert|new
- 8  36..46  marked|alert|new
- 8  52..63  marked|alert|new
- 8  67..73  marked|alert|new
- 8  76..82  marked|alert|new
- 8  89..90  marked|alert|new
- 8  91..94  marked|alert|new
+ 1   0..100 muted
+ 3  75..76  muted
+ 4  75..76  muted
+ 8   2..7   marked|alert|new|key
+ 8  14..19  marked|alert|new|key
+ 8  24..38  marked|alert|new|key
+ 8  40..50  marked|alert|new|key
+ 8  59..70  marked|alert|new|key
+ 8  75..81  marked|alert|new|key
+ 8  84..90  marked|alert|new|key
+ 8  98..99  marked|alert|new|key
  9   0..100 selected
-28   0..100 muted|restricted
+10  75..76  muted
+11  75..76  muted
+12  75..76  muted
+13  24..25  muted
+28   0..100 muted
+29   1..2   marked|alert|new|key
+29  12..13  marked|alert|new|key
+29  21..26  marked|alert|new|key
+29  37..38  marked|alert|new|key
+29  46..47  marked|alert|new|key
+29  55..56  marked|alert|new|key
+29  64..65  marked|alert|new|key
+29  77..78  marked|alert|new|key
+29  86..87  marked|alert|new|key

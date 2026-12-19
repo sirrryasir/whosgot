@@ -12,4 +12,4 @@ expression: o.stdout
   Origin     Claude Code, session ended (env CLAUDECODE), confidence medium
   Activity   0 connections, idle 12h 16m
   Stale      no connections for 12h 16m; starter session ended
-  Stop       whosgot free 3210   (signals 1 process: 47001)
+  Stop       whosgot stop 3210   (signals 1 process: 47001)

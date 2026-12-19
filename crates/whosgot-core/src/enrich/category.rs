@@ -25,7 +25,7 @@ pub fn ephemeral_start(os: &str) -> u16 {
 const SYSTEM_PORTS: &[u16] = &[22, 53, 68, 123, 631, 5353];
 
 /// Whole-word, case-insensitive match on the process name or the executable's base name.
-fn matches(m: &ToolMatcher, p: &Process) -> bool {
+fn named(m: &ToolMatcher, p: &Process) -> bool {
     let name = norm(p.name.rsplit(['/', '\\']).next().unwrap_or(&p.name));
     let exe = p
         .exe
@@ -35,7 +35,19 @@ fn matches(m: &ToolMatcher, p: &Process) -> bool {
     m.names
         .iter()
         .any(|n| name_matches(&name, n) || exe.as_deref().is_some_and(|e| name_matches(e, n)))
-        || m.env_markers.iter().any(|e| p.env_markers.contains(e))
+}
+
+fn marked(m: &ToolMatcher, p: &Process) -> bool {
+    m.env_markers.iter().any(|e| p.env_markers.contains(e))
+}
+
+/// The process is the tool, not something it started: children inherit an agent's
+/// environment markers, so a marker counts only on a process that matches an origin rule too.
+fn is_tool(p: &Process, chain: &ChainRules<'_>) -> bool {
+    chain
+        .matchers
+        .iter()
+        .any(|m| named(m, p) || (marked(m, p) && origin::is_boundary(p, chain.rules)))
 }
 
 fn system_account(l: &Listener, p: Option<&Process>) -> bool {
@@ -54,7 +66,7 @@ fn under_tool(p: Option<&Process>, chain: &ChainRules<'_>, self_only: bool) -> b
         .copied()
         .take(if self_only { 0 } else { usize::MAX });
     for q in p.into_iter().chain(ancestors) {
-        if chain.matchers.iter().any(|m| matches(m, q)) {
+        if chain.matchers.iter().any(|m| named(m, q) || marked(m, q)) {
             return true;
         }
         if origin::is_boundary(q, chain.rules) {
@@ -64,18 +76,25 @@ fn under_tool(p: Option<&Process>, chain: &ChainRules<'_>, self_only: bool) -> b
     false
 }
 
-pub fn classify(l: &Listener, p: Option<&Process>, chain: &ChainRules<'_>) -> (Category, bool) {
+/// The category, hidden by default, and left out of bulk stops.
+pub fn classify(
+    l: &Listener,
+    p: Option<&Process>,
+    chain: &ChainRules<'_>,
+) -> (Category, bool, bool) {
     let fw_kind = l.framework.as_ref().map(|f| f.kind);
+    // Spec 3.12: tool helpers are typically on ephemeral ports. On a fixed port without a
+    // project, and on an ephemeral port with one, only the tool's own process counts.
+    let ephemeral = l.port >= chain.ephemeral_from;
+    let tool = match l.project {
+        Some(_) => ephemeral && p.is_some_and(|p| is_tool(p, chain)),
+        None => under_tool(p, chain, !ephemeral),
+    };
     let cat = if l.container.is_some() {
         Category::Container
     } else if chain.fw_category == Some(Category::Tunnel) {
         Category::Tunnel
-    } else if fw_kind.is_none()
-        && (l.port >= chain.ephemeral_from || l.project.is_none())
-        // Spec 3.12: tool helpers are typically on ephemeral ports. On a fixed port only the
-        // tool's own process counts; something it started there is shown.
-        && under_tool(p, chain, l.port < chain.ephemeral_from)
-    {
+    } else if fw_kind.is_none() && tool {
         Category::ToolInternal
     } else if matches!(
         fw_kind,
@@ -91,5 +110,8 @@ pub fn classify(l: &Listener, p: Option<&Process>, chain: &ChainRules<'_>) -> (C
     };
     let hidden = matches!(cat, Category::ToolInternal | Category::System)
         || (cat == Category::Unknown && l.protocol == Protocol::Udp);
-    (cat, hidden)
+    // Shown because it has a project, yet it may be the tool's helper and not a dev server.
+    let skip_in_bulk =
+        cat == Category::DevServer && fw_kind.is_none() && ephemeral && under_tool(p, chain, false);
+    (cat, hidden, skip_in_bulk)
 }

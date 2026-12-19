@@ -2,7 +2,7 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 
 use crate::app::App;
 use crate::state::{
@@ -47,13 +47,18 @@ impl Col {
             Col::Port => 9,
             Col::Bind => 8,
             Col::Origin => 14,
-            Col::Up => 8,
+            Col::Up => 7,
             Col::State => 8,
             Col::Conn => 5,
             Col::Pid => 7,
             Col::User => 8,
             Col::Project | Col::App => 0,
         }
+    }
+
+    /// Numbers line up on their last digit, under a heading on the same side.
+    fn right(self) -> bool {
+        matches!(self, Col::Conn | Col::Pid)
     }
 
     fn sort_key(self) -> Option<SortKey> {
@@ -78,6 +83,18 @@ pub struct Placed {
     pub w: u16,
 }
 
+impl Placed {
+    /// Where `text` starts in this column.
+    fn text_x(&self, text: &str) -> u16 {
+        let pad = if self.col.right() {
+            self.w.saturating_sub(crate::views::width(text) as u16)
+        } else {
+            0
+        };
+        self.x + pad
+    }
+}
+
 pub struct Layout {
     /// Between the two rules.
     pub body: Rect,
@@ -90,6 +107,8 @@ pub struct Layout {
 
 const SIDE_PANE: u16 = 62;
 const FLEX_MIN: u16 = 12;
+/// Between two columns.
+const GAP: u16 = 2;
 
 pub fn layout(size: (u16, u16), details_open: bool) -> Layout {
     let (w, h) = size;
@@ -148,7 +167,10 @@ pub fn columns(width: u16, grouped: bool, show_user: bool) -> Vec<Placed> {
             .iter()
             .filter(|c| matches!(c, Col::Project | Col::App))
             .count() as u16;
-        x0 + cols.iter().map(|c| c.fixed()).sum::<u16>() + flex * FLEX_MIN + cols.len() as u16
+        x0 + cols.iter().map(|c| c.fixed()).sum::<u16>()
+            + flex * FLEX_MIN
+            + cols.len().saturating_sub(1) as u16 * GAP
+            + 1
     };
     for drop in [
         Col::User,
@@ -168,19 +190,21 @@ pub fn columns(width: u16, grouped: bool, show_user: bool) -> Vec<Placed> {
         .filter(|c| matches!(c, Col::Project | Col::App))
         .count() as u16;
     let extra = width.saturating_sub(need(&cols));
+    // Too narrow even for the last columns: the text ones shrink, so their end stays on screen.
+    let flex_min = FLEX_MIN.saturating_sub(need(&cols).saturating_sub(width).div_ceil(flex.max(1)));
     let mut x = x0;
     cols.into_iter()
         .map(|col| {
             // The app column gets two thirds of the spare room when both are shown.
             let w = if col == Col::App {
-                (FLEX_MIN + if flex == 2 { extra - extra / 3 } else { extra }).min(40)
+                (flex_min + if flex == 2 { extra - extra / 3 } else { extra }).min(40)
             } else if col == Col::Project {
-                (FLEX_MIN + extra / 3).min(28)
+                (flex_min + extra / 3).min(28)
             } else {
                 col.fixed()
             };
             let p = Placed { col, x, w };
-            x += w + 1;
+            x += w + GAP;
             p
         })
         .collect()
@@ -287,7 +311,7 @@ fn cell(app: &App, r: &Row, col: Col) -> (String, Role) {
                 "active" => Role::Ok,
                 "idle" => Role::Warn,
                 "stale" => Role::Stale,
-                _ => Role::Muted,
+                _ => Role::Normal,
             };
             (s.to_string(), role)
         }
@@ -305,10 +329,6 @@ fn cell(app: &App, r: &Row, col: Col) -> (String, Role) {
 fn row_role(r: &Row) -> Role {
     if r.is_gone() {
         Role::Gone
-    } else if r.restricted() {
-        Role::Restricted
-    } else if r.doc.staleness.verdict == "stale" {
-        Role::Muted
     } else {
         Role::Normal
     }
@@ -331,7 +351,10 @@ fn match_positions(needle: &str, text: &str) -> Option<Vec<usize>> {
 /// Marks the characters of a shown cell that a fuzzy filter word matched (spec 4.6).
 fn underline_matches(app: &App, text: &str, x: u16, y: u16, style: Style, buf: &mut Buffer) {
     let Some(q) = &app.filter.query else { return };
-    let mark = style.patch(app.theme.style(Role::Match));
+    let mut mark = style.patch(app.theme.style(Role::Match));
+    if style.add_modifier.contains(Modifier::REVERSED) {
+        mark.fg = style.fg;
+    }
     for word in q.fuzzy_words() {
         let Some(at) = match_positions(word, text) else {
             continue;
@@ -353,7 +376,6 @@ pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
     let t = app.theme;
     let cols = cols_for(app, lay.table.width);
     let right = lay.table.right();
-    let grouped_view = app.view != ViewMode::Flat;
     // Column heads.
     for p in &cols {
         let mut title = p.col.title().to_string();
@@ -361,12 +383,13 @@ pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
             let up = if app.sort.1 { "v" } else { "^" };
             title = format!("{title}{up}");
         }
+        let title = fit(&title, p.w as usize, t.ellipsis());
         put(
             buf,
-            lay.table.x + p.x,
+            lay.table.x + p.text_x(&title),
             lay.heads_y,
-            &fit(&title, p.w as usize, t.ellipsis()),
-            t.style(Role::Muted),
+            &title,
+            t.style(Role::Normal),
             right,
         );
     }
@@ -388,10 +411,11 @@ pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
                 if app.marks.contains(id) {
                     base = base.patch(t.style(Role::Marked));
                 }
-                let line = if at_cursor {
-                    t.style(Role::Selected)
-                } else {
-                    Style::default()
+                let line = match (at_cursor, r.is_gone()) {
+                    (true, false) => t.style(Role::Selected),
+                    // A gone row cannot be stopped: that stays visible under the cursor.
+                    (true, true) => t.style(Role::Selected).add_modifier(Modifier::CROSSED_OUT),
+                    _ => Style::default(),
                 };
                 fill(buf, Rect::new(lay.table.x, y, lay.table.width, 1), line);
                 if at_cursor {
@@ -405,27 +429,25 @@ pub fn render(app: &App, lay: &Layout, buf: &mut Buffer) {
                     None
                 };
                 if let Some((m, role)) = mark {
-                    put(buf, 2, y, m, t.style(role).patch(line), right);
+                    let style = if at_cursor { line } else { t.style(role) };
+                    put(buf, 2, y, m, style, right);
                 }
                 for p in &cols {
                     let (text, role) = cell(app, r, p.col);
+                    // The cursor row has one style, so every cell reads the same on any palette.
                     let style = match role {
+                        _ if at_cursor => line,
+                        _ if text == "-" => base.patch(t.style(Role::Muted)),
                         Role::Normal => base,
                         _ => base.patch(t.style(role)),
-                    }
-                    .patch(line);
-                    let text = fit(&text, p.w as usize, t.ellipsis());
-                    let x = if p.col == Col::Conn {
-                        (lay.table.x + p.x + p.w).saturating_sub(crate::views::width(&text) as u16)
-                    } else {
-                        lay.table.x + p.x
                     };
+                    let text = fit(&text, p.w as usize, t.ellipsis());
+                    let x = lay.table.x + p.text_x(&text);
                     put(buf, x, y, &text, style, right);
                     if matches!(p.col, Col::Port | Col::Project | Col::App | Col::Origin) {
                         underline_matches(app, &text, x, y, style, buf);
                     }
                 }
-                let _ = grouped_view;
             }
         }
     }

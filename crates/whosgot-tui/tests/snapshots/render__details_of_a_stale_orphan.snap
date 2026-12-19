@@ -2,11 +2,11 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   2 listeners   0 hidden   1 stale   0 exposed                           laptop   every 2s
+ whosgot   2 listeners   0 hidden   1 stale   0 open to network                   laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT          APP                   ORIGIN         UP       STATE    CONN
- > 3210      local    -                Next.js               claude-code †  2d 4h                 0
-   3400      local    -                node                  systemd        1d 4h    stale        0
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+ > 3210       local     -               Next.js            claude-code †   2d 4h                  0
+   3400       local     -               node server.js     systemd         1d 4h    stale         0
 
 
 

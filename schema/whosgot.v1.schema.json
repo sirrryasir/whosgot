@@ -1653,7 +1653,7 @@
       "type": "object"
     },
     "StopDoc": {
-      "description": "`free`, `kill` and `stale --kill`. These are schema-side structs, not the stop module's\ntypes; the binary maps a stop plan and report into them.",
+      "description": "`stop`, `kill` and `stale --kill`. These are schema-side structs, not the stop module's\ntypes; the binary maps a stop plan and report into them.",
       "properties": {
         "generated_at": {
           "description": "RFC 3339, UTC.",

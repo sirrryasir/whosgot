@@ -171,7 +171,7 @@ pub fn duration(secs: u64) -> String {
     }
 }
 
-/// `Next.js 16`, `api (container)`, or the process name.
+/// `Next.js 16`, `api (container)`, or the process label.
 pub fn app_label(d: &ListenerDoc) -> String {
     let base = d.framework.as_ref().map(|f| {
         let major = f.version.as_deref().and_then(|v| v.split('.').next());
@@ -187,7 +187,7 @@ pub fn app_label(d: &ListenerDoc) -> String {
         ),
         (None, Some(b)) => b,
         (None, None) => match (&d.process, &d.owner) {
-            (Some(p), _) => p.name.clone(),
+            (Some(p), _) => p.label(),
             (None, Some(o)) => format!("({})", o.user.as_deref().unwrap_or(&o.uid)),
             (None, None) => "-".into(),
         },

@@ -251,6 +251,7 @@ fn blank(target: ListenerId, protocol: Protocol, port: u16, kind: UnitKind) -> S
         refusal: None,
         protocol,
         port,
+        ports: vec![port],
         binds: Vec::new(),
         holder: None,
         pgid: None,
@@ -497,7 +498,7 @@ fn checks(ctx: &Ctx<'_>, l: &Listener, u: &StopUnit, caller: &Caller) -> Vec<Ref
         add(
             RefusalCode::OutOfScope,
             format!(
-                "Port {} is outside this session's stop scope. Ask the user to run: whosgot free {}",
+                "Port {} is outside this session's stop scope. Ask the user to run: whosgot stop {}",
                 l.port, l.port
             ),
         );
@@ -541,6 +542,21 @@ fn container_units(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopU
         .collect()
 }
 
+/// `StopUnit::ports`. A socket another process also holds stays open, so it does not count.
+fn freed_ports(snap: &Snapshot, u: &StopUnit) -> Vec<u16> {
+    let others: BTreeSet<u16> = snap
+        .listeners
+        .iter()
+        .filter(|l| match &u.container {
+            Some(c) => l.container.as_ref() == Some(&c.id),
+            None => !l.holders.is_empty() && l.holders.iter().all(|k| u.processes.contains(k)),
+        })
+        .map(|l| l.port)
+        .filter(|p| *p != u.port)
+        .collect();
+    std::iter::once(u.port).chain(others).collect()
+}
+
 /// The units for one listener, before refusals.
 fn units_for(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopUnit> {
     if l.container.is_some() {
@@ -551,7 +567,7 @@ fn units_for(ctx: &Ctx<'_>, l: &Listener, opts: &StopOptions) -> Vec<StopUnit> {
         u.refusal = Some(Refusal {
             code: RefusalCode::UnknownOwner,
             message: format!(
-                "No process or container is known for port {}. There is nothing to signal.",
+                "whosgot cannot see which process holds port {}, so there is nothing to signal. It may belong to another user or to the system.",
                 l.port
             ),
         });
@@ -645,6 +661,7 @@ pub(crate) fn plan(
             } else if let Some(r) = ctx.fail_closed() {
                 u.refusal = Some(r);
             }
+            u.ports = freed_ports(snap, &u);
             units.push(u);
         }
     }

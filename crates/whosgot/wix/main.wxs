@@ -89,25 +89,14 @@
             <Directory Id='$(var.PlatformProgramFilesFolder)' Name='PFiles'>
                 <Directory Id='APPLICATIONFOLDER' Name='whosgot'>
                     
-                    <!--
-                      Enabling the license sidecar file in the installer is a four step process:
-
-                      1. Uncomment the `Component` tag and its contents.
-                      2. Change the value for the `Source` attribute in the `File` tag to a path
-                         to the file that should be included as the license sidecar file. The path
-                         can, and probably should be, relative to this file.
-                      3. Change the value for the `Name` attribute in the `File` tag to the
-                         desired name for the file when it is installed alongside the `bin` folder
-                         in the installation directory. This can be omitted if the desired name is
-                         the same as the file name.
-                      4. Uncomment the `ComponentRef` tag with the Id attribute value of "License"
-                         further down in this file.
-                    -->
-                    <!--
-                    <Component Id='License' Guid='*'>
-                        <File Id='LicenseFile' Name='ChangeMe' DiskId='1' Source='C:\Path\To\File' KeyPath='yes'/>
+                    <!-- Added by hand: our licences and those of the bundled crates, which
+                         .github/build-setup.yml writes before dist builds. -->
+                    <Component Id='LicenseMit' Guid='*'>
+                        <File Id='LicenseMitFile' Name='LICENSE.txt' DiskId='1' Source='$(var.CargoTargetDir)\..\LICENSE' KeyPath='yes'/>
                     </Component>
-                    -->
+                    <Component Id='LicenseThirdParty' Guid='*'>
+                        <File Id='LicenseThirdPartyFile' Name='THIRD-PARTY-LICENSES.txt' DiskId='1' Source='$(var.CargoTargetDir)\dist-extra\THIRD-PARTY-LICENSES.txt' KeyPath='yes'/>
+                    </Component>
 
                     <Directory Id='Bin' Name='bin'>
                         <Component Id='Path' Guid='C2FD406A-C352-4384-B54B-71F3E6214B9C' KeyPath='yes'>
@@ -143,11 +132,8 @@
             Display='expand'
             Absent='disallow'>
             
-            <!--
-              Uncomment the following `ComponentRef` tag to add the license
-              sidecar file to the installer.
-            -->
-            <!--<ComponentRef Id='License'/>-->
+            <ComponentRef Id='LicenseMit'/>
+            <ComponentRef Id='LicenseThirdParty'/>
 
             <ComponentRef Id='binary0'/>
 

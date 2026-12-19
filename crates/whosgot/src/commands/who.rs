@@ -249,7 +249,7 @@ fn block(ctx: &Ctx, v: &View, i: usize, probe: bool) -> String {
         let line = match (&s.refusal, s.allowed) {
             (Some(r), _) => format!("refused ({}): {}", r.code, r.message),
             (None, true) if s.method == "container" => format!(
-                "whosgot free {}   (stops container {})",
+                "whosgot stop {}   (stops container {})",
                 d.port,
                 s.container.as_deref().unwrap_or("?")
             ),
@@ -257,7 +257,7 @@ fn block(ctx: &Ctx, v: &View, i: usize, probe: bool) -> String {
                 let n = s.pids.len();
                 let pids: Vec<String> = s.pids.iter().map(u32::to_string).collect();
                 format!(
-                    "whosgot free {}   (signals {n} process{}: {})",
+                    "whosgot stop {}   (signals {n} process{}: {})",
                     d.port,
                     if n == 1 { "" } else { "es" },
                     pids.join(", ")

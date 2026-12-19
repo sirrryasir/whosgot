@@ -25,7 +25,11 @@ pub fn render_header(
     fill(buf, Rect::new(area.x, y, area.width, 1), line);
     let right = area.right();
     put(buf, 1, y, t.fold(!g.folded), line, right);
-    let name_style = t.style(Role::Accent).patch(line);
+    let name_style = if at_cursor {
+        line
+    } else {
+        t.style(Role::Accent)
+    };
     let x = put(buf, 3, y, &g.name, name_style, right);
     let mut count = plural(g.count, "listener", "listeners");
     if let Some(w) = g.worst {
@@ -39,7 +43,7 @@ pub fn render_header(
             x + 3,
             y,
             &fit(&g.detail, room, t.ellipsis()),
-            t.style(Role::Muted).patch(line),
+            line,
             right,
         );
     }

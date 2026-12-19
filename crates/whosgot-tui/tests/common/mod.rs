@@ -329,8 +329,8 @@ fn role_names(theme: Theme, fg: Color, modifier: Modifier) -> String {
         (Role::Ok, "ok"),
         (Role::New, "new"),
         (Role::Gone, "gone"),
-        (Role::Restricted, "restricted"),
         (Role::Accent, "accent"),
+        (Role::Key, "key"),
         (Role::Match, "match"),
     ];
     let parts = |r: Role| {

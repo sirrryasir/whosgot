@@ -25,7 +25,7 @@ ignore = [
 ]
 
 [licenses]
-# Compatible with shipping under MIT.
+# Compatible with shipping in an MIT-licensed program.
 allow = [
   "MIT",
   "Apache-2.0",
@@ -40,13 +40,13 @@ confidence-threshold = 0.9
 exceptions = [{ allow = ["MPL-2.0"], crate = "option-ext" }]
 
 [licenses.private]
-# Workspace crates are not published yet (publish = false).
+# testbed and xtask are never published (publish = false).
 ignore = true
 
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# Path dependencies inside the workspace have no version.
+# Path dependencies of unpublished crates and dev-dependencies have no version.
 allow-wildcard-paths = true
 deny = [
   # TLS for `wait --https` is rustls with ring; no OpenSSL anywhere (spec 11.1 static builds).

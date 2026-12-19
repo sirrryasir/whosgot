@@ -7,7 +7,7 @@ use ratatui::layout::Rect;
 use whosgot_core::schema::sanitize;
 
 use crate::app::{App, Focus};
-use crate::state::ViewMode;
+use crate::state::{ViewMode, plural};
 use crate::theme::Role;
 use crate::views::sort_menu::{menu_size, render_menu};
 use crate::views::{fit, put, width};
@@ -46,22 +46,27 @@ fn every(app: &App) -> String {
 pub fn header(app: &App, buf: &mut Buffer, area: Rect) {
     let t = app.theme;
     let c = &app.counts;
-    // Parts in priority order; the last ones are dropped first when the line is narrow.
     let mut parts: Vec<String> = Vec::new();
+    // The last part is the count of listeners open to the network.
+    let mut counts = false;
     if !app.loaded {
         parts.push("scanning...".into());
     } else if app.filter.query.is_some() {
         parts.push(format!("{} of {} listeners", c.shown, c.base));
+        if c.hidden_matches > 0 {
+            parts.push(plural(c.hidden_matches, "hidden match", "hidden matches"));
+        }
         parts.push(format!("filter: {}", app.filter.text));
     } else {
-        parts.push(crate::state::plural(c.shown, "listener", "listeners"));
+        parts.push(plural(c.shown, "listener", "listeners"));
         parts.push(if app.show_all {
             "showing all".into()
         } else {
             format!("{} hidden", c.hidden)
         });
         parts.push(format!("{} stale", c.stale));
-        parts.push(format!("{} exposed", c.exposed));
+        parts.push(format!("{} open to network", c.exposed));
+        counts = true;
     }
     let mut right = app.host.name.clone();
     if let Some(label) = &app.host.wsl {
@@ -71,8 +76,13 @@ pub fn header(app: &App, buf: &mut Buffer, area: Rect) {
     let right_w = width(&right) + 3 + width(&every) + 1 + if app.host.elevated { 11 } else { 0 };
     let room = (area.width as usize).saturating_sub(right_w + 1);
     let join = |p: &[String]| format!(" whosgot   {}", p.join("   "));
-    while parts.len() > 1 && width(&join(&parts)) > room {
+    if counts && width(&join(&parts)) > room {
         parts.pop();
+        parts.push(format!("{} exposed", c.exposed));
+    }
+    while parts.len() > 1 && width(&join(&parts)) > room {
+        // What others can reach is a safety fact, so it is the last count to go.
+        parts.remove(parts.len() - if counts { 2 } else { 1 });
     }
     let left = join(&parts);
     put(
@@ -95,55 +105,85 @@ pub fn header(app: &App, buf: &mut Buffer, area: Rect) {
             area.right(),
         ) - 3;
     }
-    put(buf, x + 3, 0, &every, t.style(Role::Muted), area.right());
+    put(buf, x + 3, 0, &every, t.style(Role::Normal), area.right());
 }
 
-/// The hint list that fits `w`: lower-priority hints (before `? help`) go first.
-fn fit_hints(hints: &[&str], w: usize) -> String {
-    let mut v: Vec<&str> = hints.to_vec();
-    let line = |v: &[&str]| format!(" {}", v.join("   "));
-    while v.len() > 3 && width(&line(&v)) > w {
-        v.remove(v.len() - 3);
+/// A key (or keys) and what it does.
+type Hint = (&'static str, &'static str);
+
+const GAP: usize = 3;
+
+fn hint_w((key, label): &Hint) -> usize {
+    width(key) + 1 + width(label)
+}
+
+/// The hints that fit `w`: the ones just before `? help` go first, `? help` itself never.
+fn fit_hints(mut v: Vec<Hint>, w: usize) -> Vec<Hint> {
+    while v.len() > 1 && v.iter().map(|h| hint_w(h) + GAP).sum::<usize>() - GAP + 1 > w {
+        // `? help` is second to last, until `q quit` after it is the only one left to drop.
+        v.remove(if v.len() > 2 { v.len() - 3 } else { 1 });
     }
-    line(&v)
+    v
 }
 
-fn main_hints(app: &App) -> Vec<&'static str> {
+fn main_hints(app: &App) -> Vec<Hint> {
+    if app.items.is_empty() {
+        return vec![("a", "show all"), ("?", "help"), ("q", "quit")];
+    }
+    if app.details_open && app.focus == Focus::Details {
+        return vec![
+            ("j k", "scroll"),
+            ("y", "copy"),
+            ("tab", "table"),
+            ("esc", "back"),
+            ("?", "help"),
+            ("q", "quit"),
+        ];
+    }
     vec![
-        "/ filter",
-        "x stop",
-        "enter details",
+        ("/", "filter"),
+        ("x", "stop"),
+        ("enter", "details"),
         if app.view == ViewMode::Flat {
-            "o open"
+            ("o", "open")
         } else {
-            "h/l fold"
+            ("h/l", "fold")
         },
-        "v view",
-        "s sort",
-        "a show all",
-        "? help",
-        "q quit",
+        ("v", "view"),
+        ("s", "sort"),
+        ("a", "show all"),
+        ("?", "help"),
+        ("q", "quit"),
     ]
 }
 
-fn hints(app: &App, w: usize) -> String {
-    if app.items.is_empty() {
-        return fit_hints(&["a show all", "? help", "q quit"], w);
+/// What the right end of the footer says next to the hints.
+fn note(app: &App) -> Option<(String, Role)> {
+    if app.items.is_empty() || (app.details_open && app.focus == Focus::Details) {
+        None
+    } else if app.warnings > 0 {
+        // Spec 9.5: a count of warn-level diagnostics.
+        let n = plural(app.warnings, "warning", "warnings");
+        Some((format!("{n} (whosgot doctor)"), Role::Warn))
+    } else if app.counts.restricted > 0 && !app.host.elevated {
+        let n = app.counts.restricted;
+        Some((format!("{n} partly hidden by the OS (e)"), Role::Normal))
+    } else {
+        None
     }
-    if app.details_open && app.focus == Focus::Details {
-        return fit_hints(
-            &[
-                "j k scroll",
-                "y copy",
-                "tab table",
-                "esc back",
-                "? help",
-                "q quit",
-            ],
-            w,
-        );
+}
+
+/// The hints and the note of a footer `w` cells wide. The note gives way when only the
+/// first hints would be left beside it.
+fn hint_line(app: &App, w: usize) -> (Vec<Hint>, Option<(String, Role)>) {
+    if let Some(n) = note(app) {
+        let room = w.saturating_sub(width(&n.0) + GAP);
+        let v = fit_hints(main_hints(app), room);
+        if v.len() >= 4 {
+            return (v, Some(n));
+        }
     }
-    format!(" {}", main_hints(app).join("   "))
+    (fit_hints(main_hints(app), w), None)
 }
 
 pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
@@ -164,7 +204,7 @@ pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
             Some(e) => (e.clone(), Role::Alert),
             None => (
                 "enter keep   esc clear   tab complete   ctrl-u wipe".into(),
-                Role::Muted,
+                Role::Normal,
             ),
         };
         let rw = width(&right.0);
@@ -180,75 +220,39 @@ pub fn footer(app: &App, buf: &mut Buffer, area: Rect) {
         }
         return;
     }
-    let msg = footer_msg(app);
-    if msg.is_none() && warnings_note(app) {
-        // Spec 9.5: a count of warn-level diagnostics.
-        let note = format!(
-            "{} (whosgot doctor)",
-            crate::state::plural(app.warnings, "warning", "warnings")
-        );
-        let room = w.saturating_sub(width(&note) + 3);
-        let text = fit_hints(&main_hints(app), room);
+    if let Some((text, role)) = footer_msg(app) {
         put(
             buf,
             0,
             y,
-            &fit(&text, room, t.ellipsis()),
-            t.style(Role::Normal),
-            area.right(),
-        );
-        put(
-            buf,
-            (w - width(&note) - 1) as u16,
-            y,
-            &note,
-            t.style(Role::Warn),
+            &fit(&text, w, t.ellipsis()),
+            t.style(role),
             area.right(),
         );
         return;
     }
-    let (text, role) = msg.unwrap_or_else(|| (hints(app, w), Role::Normal));
-    put(
-        buf,
-        0,
-        y,
-        &fit(&text, w, t.ellipsis()),
-        t.style(role),
-        area.right(),
-    );
-}
-
-fn warnings_note(app: &App) -> bool {
-    app.warnings > 0 && !app.items.is_empty() && !(app.details_open && app.focus == Focus::Details)
-}
-
-/// The hint line the footer shows now, or `None` when it shows a message instead.
-fn hint_line(app: &App) -> Option<String> {
-    if app.filter.editing || footer_msg(app).is_some() {
-        return None;
+    let (hints, note) = hint_line(app, w);
+    let mut x = 1;
+    for (key, label) in hints {
+        x = put(buf, x, y, key, t.style(Role::Key), area.right());
+        x = put(buf, x + 1, y, label, t.style(Role::Normal), area.right()) + GAP as u16;
     }
-    let w = app.size.0 as usize;
-    Some(if warnings_note(app) {
-        let note = format!(
-            "{} (whosgot doctor)",
-            crate::state::plural(app.warnings, "warning", "warnings")
-        );
-        fit_hints(&main_hints(app), w.saturating_sub(width(&note) + 3))
-    } else {
-        hints(app, w)
-    })
+    if let Some((text, role)) = note {
+        let x = (w - width(&text) - 1) as u16;
+        put(buf, x, y, &text, t.style(role), area.right());
+    }
 }
 
 /// The key of the footer hint at column `x`, for a click (spec 4.10).
 pub fn hint_key_at(app: &App, x: u16) -> Option<KeyCode> {
-    let line = hint_line(app)?;
-    let mut col = 0usize;
-    for part in line.split("   ") {
-        let lead = part.len() - part.trim_start().len();
-        let (start, end) = (col + lead, col + width(part));
-        col = end + 3;
-        if (start..end).contains(&(x as usize)) {
-            return match part.trim().split(' ').next()? {
+    if app.filter.editing || footer_msg(app).is_some() {
+        return None;
+    }
+    let mut col = 1;
+    for h in hint_line(app, app.size.0 as usize).0 {
+        let end = col + hint_w(&h);
+        if (col..end).contains(&(x as usize)) {
+            return match h.0 {
                 "enter" => Some(KeyCode::Enter),
                 "tab" => Some(KeyCode::Tab),
                 "esc" => Some(KeyCode::Esc),
@@ -257,6 +261,7 @@ pub fn hint_key_at(app: &App, x: u16) -> Option<KeyCode> {
                 _ => None,
             };
         }
+        col = end + GAP;
     }
     None
 }
@@ -276,29 +281,16 @@ fn footer_msg(app: &App) -> Option<(String, Role)> {
             format!(" Could not refresh: {e}. Showing the last data."),
             Role::Alert,
         ))
-    } else if let Some(e) = &app.opts.config_error {
-        Some((
-            format!(
-                " Config not used: {}. Defaults in use; stops are refused until it is fixed.",
-                sanitize::text(e)
-            ),
-            Role::Alert,
-        ))
-    } else if app.counts.restricted > 0 {
-        Some((
-            format!(
-                " {} {} details hidden by the OS.  e restart elevated   enter what is missing",
-                crate::state::plural(app.counts.restricted, "listener", "listeners"),
-                if app.counts.restricted == 1 {
-                    "has"
-                } else {
-                    "have"
-                }
-            ),
-            Role::Normal,
-        ))
     } else {
-        None
+        app.opts.config_error.as_ref().map(|e| {
+            (
+                format!(
+                    " Config not used: {}. Defaults in use; stops are refused until it is fixed.",
+                    sanitize::text(e)
+                ),
+                Role::Alert,
+            )
+        })
     }
 }
 

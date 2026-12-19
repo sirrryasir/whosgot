@@ -203,6 +203,7 @@ pub(crate) fn blank(
         staleness: Staleness::unknown(),
         category: Category::Unknown,
         hidden_by_default: false,
+        skip_in_bulk: false,
         url: None,
         service: None,
         lease: None,

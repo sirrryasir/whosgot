@@ -14,7 +14,7 @@ mod wire;
 use std::ffi::OsString;
 use std::io::IsTerminal;
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
 use cli::{Cli, Command, FilterArgs, LsArgs, ShapeArgs};
 use commands::{Ctx, Outcome};
@@ -22,7 +22,7 @@ use error::CliError;
 
 /// Parses the process arguments, runs the command and returns the exit code (spec 5.2).
 pub fn run() -> i32 {
-    let args: Vec<OsString> = std::env::args_os().collect();
+    let args = bare_port_is_who(std::env::args_os().collect());
     let json = args.iter().any(|a| a == "--json");
     let cli = match Cli::try_parse_from(&args) {
         Ok(c) => c,
@@ -50,6 +50,31 @@ pub fn run() -> i32 {
         Ok(code) => code,
         Err(e) => report(&e, json),
     }
+}
+
+/// `whosgot 3000` is `whosgot who 3000`: when the first word that is not a global flag is a
+/// number, `who` goes in front of it. Any other word is left for clap to accept or refuse.
+fn bare_port_is_who(mut args: Vec<OsString>) -> Vec<OsString> {
+    let cmd = Cli::command();
+    let takes_value = |flag: &str| {
+        cmd.get_arguments()
+            .any(|a| a.get_long() == Some(flag) && a.get_action().takes_values())
+    };
+    let mut i = 1;
+    while let Some(a) = args.get(i).map(|a| a.to_string_lossy()) {
+        match a.strip_prefix("--") {
+            Some(flag) => i += if takes_value(flag) { 2 } else { 1 },
+            None if a.starts_with('-') => i += 1,
+            None => {
+                let digits = a.strip_prefix('+').unwrap_or(&a);
+                if !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) {
+                    args.insert(i, "who".into());
+                }
+                break;
+            }
+        }
+    }
+    args
 }
 
 fn report(e: &CliError, json: bool) -> i32 {
@@ -109,7 +134,7 @@ fn run_command(ctx: &Ctx, command: Option<Command>) -> Outcome {
         ),
         Some(Command::Ls(a)) => commands::ls::run(ctx, &a),
         Some(Command::Who(a)) => commands::who::run(ctx, &a),
-        Some(Command::Free(a)) => commands::free::run(ctx, &a),
+        Some(Command::Stop(a)) => commands::stop_ports::run(ctx, &a),
         Some(Command::Kill(a)) => commands::kill::run(ctx, &a),
         Some(Command::Stale(a)) => commands::stale::run(ctx, &a),
         Some(Command::Wait(a)) => commands::wait::run(ctx, &a),
@@ -125,5 +150,56 @@ fn run_command(ctx: &Ctx, command: Option<Command>) -> Outcome {
         Some(Command::Log) => commands::log::run(ctx),
         Some(Command::Version) => commands::version::run(ctx),
         Some(Command::Ctrl { pid, unit }) => commands::ctrl::run(pid, &unit),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rewritten(args: &[&str]) -> Vec<OsString> {
+        bare_port_is_who(args.iter().map(OsString::from).collect())
+    }
+
+    #[test]
+    fn a_bare_port_never_reaches_a_stop_command() {
+        // Whatever surrounds it, a leading number parses to `who` or to a usage error.
+        let before: [&[&str]; 4] = [&[], &["--json"], &["-aq"], &["--config", "3000"]];
+        let after: [&[&str]; 9] = [
+            &[],
+            &["--json"],
+            &["5173"],
+            &["stop"],
+            &["free", "3000"],
+            &["kill"],
+            &["--yes"],
+            &["--now", "-y"],
+            &["--force"],
+        ];
+        for b in before {
+            for port in ["3000", "0", "70000", "+3000"] {
+                for a in after {
+                    let args = rewritten(&[&["whosgot"], b, &[port], a].concat());
+                    match Cli::try_parse_from(&args) {
+                        Ok(c) => assert!(matches!(c.command, Some(Command::Who(_))), "{args:?}"),
+                        Err(e) => assert!(e.use_stderr(), "{args:?}"),
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_leading_number_is_rewritten() {
+        for args in [
+            &["whosgot"][..],
+            &["whosgot", "foo"],
+            &["whosgot", "stop", "3000"],
+            &["whosgot", "--json", "free", "3000"],
+            &["whosgot", "--config", "3000", "ls"],
+            &["whosgot", "3000x"],
+        ] {
+            assert_eq!(rewritten(args), args, "{args:?}");
+        }
     }
 }

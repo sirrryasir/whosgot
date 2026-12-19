@@ -211,6 +211,9 @@ pub struct Listener {
     pub staleness: Staleness,
     pub category: Category,
     pub hidden_by_default: bool,
+    /// Visible, but started by a tool (an editor's or agent's helper in a project): stops that
+    /// select by filter or take every row leave it out unless the user asks for all rows.
+    pub skip_in_bulk: bool,
     pub url: Option<String>,
     pub service: Option<ServiceUnit>,
     pub lease: Option<Lease>,

@@ -7,12 +7,12 @@ license.workspace = true
 repository.workspace = true
 homepage = "https://github.com/sirrryasir/whosgot"
 authors = ["whosgot contributors"]
-publish = false
 description = "See what holds your local dev ports, and stop it safely"
-
-[package.metadata.dist]
-# publish = false keeps the crate off crates.io for now; dist still releases it.
-dist = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
+# Tests need fixtures from the repository root; wix/ is only for the MSI.
+exclude = ["tests/", "wix/"]
 
 [package.metadata.wix]
 upgrade-guid = "00054465-7542-4F31-83D9-AB0822307E33"
@@ -26,10 +26,10 @@ fake-probe = ["whosgot-core/testing"]
 
 [dependencies]
 whosgot-core.workspace = true
-whosgot-sys = { path = "../whosgot-sys" }
-whosgot-containers = { path = "../whosgot-containers" }
-whosgot-mcp = { path = "../whosgot-mcp" }
-whosgot-tui = { path = "../whosgot-tui" }
+whosgot-sys.workspace = true
+whosgot-containers.workspace = true
+whosgot-mcp.workspace = true
+whosgot-tui.workspace = true
 clap.workspace = true
 clap_complete.workspace = true
 clap_complete_nushell.workspace = true

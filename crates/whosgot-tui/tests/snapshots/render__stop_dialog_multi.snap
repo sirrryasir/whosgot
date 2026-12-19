@@ -2,20 +2,22 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
-  *3000   ┌─ Stop 3 listeners ───────────────────────────────────────────────────────────┐ root
- > 3001   │                                                                              │ root
-   3100   │  Port 3000                                                                   │ dev
-  *3210   │  web (container)   shop   0.0.0.0:3000                                       │ dev
-   3211   │  Started by Docker Compose.                                                  │ dev
-  *3212   │                                                                              │ dev
-   3773   │  This stops container shop-web-1 (shop-web:dev) through Docker, timeout      │ dev
-   5433   │  10s.                                                                        │ root
-   9000   │                                                                              │ root
-   9001   │  Port 3210                                                                   │ root
-   46363  │  Next.js 16   shop-web   127.0.0.1:3210                                      │ dev
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+  *3000   ┌─ Stop 3 listeners ───────────────────────────────────────────────────────────┐        0
+ > 3001   │                                                                              │        0
+   3100   │  Stops 3 ports (3000, 3210, 3212), 4 processes, 1 container                  │        1
+  *3210   │                                                                              │        0
+   3211   │  Port 3000                                                                   │        0
+  *3212   │  web (container)   shop   0.0.0.0:3000                                       │        3
+   3773   │  Started by Docker Compose.                                                  │        0
+   5433   │                                                                              │        0
+   9000   │  This stops container shop-web-1 (shop-web:dev) through Docker, timeout      │        0
+   9001   │  10s.                                                                        │        0
+   46363  │                                                                              │        0
+          │  Port 3210                                                                   │
+          │  Next.js 16   shop-web   127.0.0.1:3210                                      │
           │  Started 1h 16m ago by Claude Code (session ended).                          │
           │                                                                              │
           │  This signals 1 process:                                                     │
@@ -33,8 +35,6 @@ expression: h.text()
           │     48811    └ node node_modules/.bin/next dev -p 3212      holds port 3212  │
           │                                                                              │
           │  SIGTERM now. SIGKILL after 5s for any that remain.                          │
-          │                                                                              │
-          │  Total: 4 processes, 1 container                                             │
           │                                                                              │
           │  y stop    f force now    l listener only    c compose project    n cancel   │
           │                                                                              │

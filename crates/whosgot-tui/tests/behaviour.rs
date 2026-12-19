@@ -404,7 +404,7 @@ fn copy_menu_emits_text_and_open_emits_url() {
     assert_eq!(cmds, vec![Command::Copy("3210".into())]);
     h.keys("yk");
     let cmds = h.keys("yk");
-    assert_eq!(cmds, vec![Command::Copy("whosgot free 3210".into())]);
+    assert_eq!(cmds, vec![Command::Copy("whosgot stop 3210".into())]);
     let cmds = h.key('o');
     assert!(matches!(cmds.as_slice(), [Command::Open(u)] if u.starts_with("http")));
 }

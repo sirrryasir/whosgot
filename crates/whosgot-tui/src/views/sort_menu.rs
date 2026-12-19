@@ -56,7 +56,7 @@ pub fn render_menu(app: &App, r: Rect, title: &str, lines: &[(char, String)], bu
         inner.x + 2,
         inner.bottom().saturating_sub(1),
         "esc  close",
-        t.style(Role::Muted),
+        t.style(Role::Normal),
         inner.right(),
     );
 }

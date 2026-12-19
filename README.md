@@ -9,20 +9,20 @@ It is made for the moment a dev server says `address already in use`. It tells y
 This is the terminal UI against the bundled `laptop` test scenario, a fake machine, so the output is the same every time:
 
 ```text
- whosgot   11 listeners   5 hidden   0 stale   5 exposed                          laptop   every 2s
+ whosgot   11 listeners   5 hidden   0 stale   5 open to network                  laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT       APP             ORIGIN         UP       STATE    CONN  USER
- > 3000      all !    -             web (container) compose        -                     0 root
-   3001      all !    -             api (container) compose        -                     0 root
-   3100      local    -             Vite            vscode         1h 16m   active       1 dev
-   3210      local    -             Next.js 16      claude-code †  1h 16m                0 dev
-   3211      all !    -             Uvicorn         tmux           1h 16m                0 dev
-   3212      local    -             Next.js 16      claude-code    1h 16m   active       3 dev
-   3773      local    -             t3-server       systemd        1h 16m                0 dev
-   5433      local    -             PostgreSQL 16 … compose        -                     0 root
-   9000      all !    -             MinIO (contain… compose        -                     0 root
-   9001      all !    -             MinIO (contain… compose        -                     0 root
-   46363     local    -             Vite            vscode         1h 16m                0 dev
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+ > 3000       all !     -               web (container)    compose         -                      0
+   3001       all !     -               api (container)    compose         -                      0
+   3100       local     -               Vite               vscode          1h 16m   active        1
+   3210       local     -               Next.js 16         claude-code †   1h 16m                 0
+   3211       all !     -               Uvicorn            tmux            1h 16m                 0
+   3212       local     -               Next.js 16         claude-code     1h 16m   active        3
+   3773       local     -               t3-server          systemd         1h 16m                 0
+   5433       local     -               PostgreSQL 16 (c…  compose         -                      0
+   9000       all !     -               MinIO (container)  compose         -                      0
+   9001       all !     -               MinIO (container)  compose         -                      0
+   46363      local     -               Vite               vscode          1h 16m                 0
  / filter   x stop   enter details   o open   v view   s sort   a show all   ? help   q quit
 ```
 
@@ -30,35 +30,60 @@ This is the terminal UI against the bundled `laptop` test scenario, a fake machi
 
 ## Install
 
-Release builds are published on the [releases page](https://github.com/sirrryasir/whosgot/releases) once the first version is tagged.
+**Version 0.1.0 is not released yet.** Today the way to run whosgot is to build it from source. You need Rust 1.95 or newer:
 
 ```sh
-# Linux and macOS
+git clone https://github.com/sirrryasir/whosgot
+cd whosgot
+cargo install --path crates/whosgot --locked
+```
+
+With Nix, `nix run github:sirrryasir/whosgot` builds and runs it.
+
+The command is `whosgot`, written as one word. If you searched for `whogot` or `whos-got`, this is the tool you were looking for.
+
+### From version 0.1.0
+
+These commands work once 0.1.0 is on the [releases page](https://github.com/sirrryasir/whosgot/releases), and not before.
+
+```sh
+# Linux and macOS: puts the binary in ~/.local/bin
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.sh | sh
 
 # Windows (PowerShell)
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.ps1 | iex"
 
-# Homebrew
+# Homebrew (macOS and Linux)
 brew install sirrryasir/tap/whosgot
 
-# Nix
-nix run github:sirrryasir/whosgot
+# From crates.io, with Rust 1.95 or newer
+cargo install whosgot --locked
 ```
 
-Windows users can also take the `.msi` from the release. Scoop, winget and AUR packages are planned from the same release; see `packaging/`.
+The release also has plain archives for Linux, macOS and Windows, and an `.msi` for Windows.
 
-To build from source you need Rust 1.95 or newer:
+AUR (`whosgot-bin`), Scoop and winget packages are planned for after the release. They are not available yet.
+
+### The binaries are not signed
+
+Signing certificates from Apple and Microsoft cost money every year, and this project does not pay for them. Your system may warn you when you download whosgot with a browser.
+
+- **macOS** says it cannot verify the developer. Open System Settings, then Privacy & Security, and choose Open Anyway, or run `xattr -d com.apple.quarantine whosgot` on the file. The shell installer, Homebrew and `cargo install` do not normally trigger this warning.
+- **Windows** may show "Windows protected your PC". Choose More info, then Run anyway. The `.msi` shows an unknown publisher when it asks for permission.
+
+Before you skip a warning, you can check that the file was built by this repository's release workflow. With the [GitHub CLI](https://cli.github.com):
 
 ```sh
-git clone https://github.com/sirrryasir/whosgot
-cd whosgot
-cargo install --path crates/whosgot
+gh attestation verify whosgot-aarch64-apple-darwin.tar.gz --repo sirrryasir/whosgot
 ```
+
+Each archive also has a `.sha256` file next to it.
 
 ## Command line
 
 Every command takes `--json` for machine output with a stable schema (`whosgot schema` prints it).
+
+`whosgot 3000` is short for `whosgot who 3000`. It only looks; it never stops anything. `whosgot stop 3000` stops what holds the port, and `whosgot free 3000` is the same command.
 
 ```text
 $ whosgot ls
@@ -80,9 +105,9 @@ $ whosgot who 3212
   Project    fixtures/projects/shop/.worktrees/fix-cart/web
   Origin     Claude Code, session running (ancestor claude (pid 48102)), confidence high
   Activity   3 connections, idle 0s
-  Stop       whosgot free 3212   (signals 3 processes: 48790, 48801, 48811)
+  Stop       whosgot stop 3212   (signals 3 processes: 48790, 48801, 48811)
 
-$ whosgot free 3212 --dry-run
+$ whosgot stop 3212 --dry-run
 Port 3212: Next.js 16, project shop-web, started 1h 16m ago by Claude Code.
 This signals 3 processes:
   48790  npm run dev
@@ -130,8 +155,8 @@ Inside WSL2 whosgot shows `WSL2 (Ubuntu)` in the header. In NAT mode a listener 
 
 ## Development
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+See [CONTRIBUTING.md](https://github.com/sirrryasir/whosgot/blob/main/CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](https://github.com/sirrryasir/whosgot/blob/main/CHANGELOG.md). To report a security problem, follow [SECURITY.md](https://github.com/sirrryasir/whosgot/blob/main/SECURITY.md) instead of opening an issue.
 
 ## Licence
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. Release archives include the licences of the libraries whosgot is built with.

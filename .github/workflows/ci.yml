@@ -42,6 +42,9 @@ jobs:
         run: |
           cargo xtask schema
           git diff --exit-code schema/
+      # Builds every published crate from its package, so a file left out of one fails here.
+      - name: Crates can be published
+        run: cargo package --workspace --exclude xtask --exclude whosgot-testbed
 
   # The whole workspace is built and tested on each OS natively. The binary crate pulls in
   # rustls/ring, which needs the target's C toolchain, so this is the cross-OS compile check.

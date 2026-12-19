@@ -4,18 +4,18 @@ expression: "flat(80, 24).text()"
 ---
  whosgot   11 listeners   5 hidden   0 stale   5 exposed      laptop   every 2s
 ────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT        APP                ORIGIN         UP
- > 3000      all !    -              web (container)    compose        -
-   3001      all !    -              api (container)    compose        -
-   3100      local    -              Vite               vscode         1h 16m
-   3210      local    -              Next.js 16         claude-code †  1h 16m
-   3211      all !    -              Uvicorn            tmux           1h 16m
-   3212      local    -              Next.js 16         claude-code    1h 16m
-   3773      local    -              t3-server          systemd        1h 16m
-   5433      local    -              PostgreSQL 16 (co… compose        -
-   9000      all !    -              MinIO (container)  compose        -
-   9001      all !    -              MinIO (container)  compose        -
-   46363     local    -              Vite               vscode         1h 16m
+   PORT^      BIND      PROJECT        APP              ORIGIN          UP
+ > 3000       all !     -              web (container)  compose         -
+   3001       all !     -              api (container)  compose         -
+   3100       local     -              Vite             vscode          1h 16m
+   3210       local     -              Next.js 16       claude-code †   1h 16m
+   3211       all !     -              Uvicorn          tmux            1h 16m
+   3212       local     -              Next.js 16       claude-code     1h 16m
+   3773       local     -              t3-server        systemd         1h 16m
+   5433       local     -              PostgreSQL 16 …  compose         -
+   9000       all !     -              MinIO (contain…  compose         -
+   9001       all !     -              MinIO (contain…  compose         -
+   46363      local     -              Vite             vscode          1h 16m
 
 
 
@@ -25,4 +25,4 @@ expression: "flat(80, 24).text()"
 
 
 ────────────────────────────────────────────────────────────────────────────────
- / filter   x stop   enter details   o open   v view   s sort   a show all   ? …
+ / filter   x stop   enter details   o open   v view   s sort   ? help   q quit

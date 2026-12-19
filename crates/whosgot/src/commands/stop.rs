@@ -1,4 +1,4 @@
-//! The stop flow `free`, `kill` and `stale --kill` share: plan, show, confirm, execute, report
+//! The stop flow `stop`, `kill` and `stale --kill` share: plan, show, confirm, execute, report
 //! (spec 5.3, 9.6). Everything printed about a process goes through `sanitize` and `redact`.
 
 use std::io::{BufRead, Write};
@@ -127,7 +127,7 @@ pub fn plan_doc(snap: &Snapshot, plan: &StopPlan, config: &Config, redact_on: bo
             };
             PlanUnitDoc {
                 listener_ids: vec![u.target.0.clone()],
-                ports: vec![u.port],
+                ports: u.ports.clone(),
                 method: method(u).into(),
                 processes,
                 container,
@@ -242,6 +242,19 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+fn list(ports: &[u16]) -> String {
+    let mut v = ports.to_vec();
+    v.sort_unstable();
+    v.iter().map(u16::to_string).collect::<Vec<_>>().join(", ")
+}
+
+fn now_free(ports: &[u16]) -> String {
+    match ports {
+        [p] => format!("Port {p} is free."),
+        _ => format!("Ports {} are free.", list(ports)),
+    }
+}
+
 /// The plan in words, one block per unit.
 fn print_plan(v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Config) {
     for (u, ud) in plan.units.iter().zip(&doc.units) {
@@ -317,6 +330,12 @@ fn print_plan(v: &View, plan: &StopPlan, doc: &PlanDoc, config: &Config) {
                 );
             }
         }
+        if let [_, others @ ..] = u.ports.as_slice()
+            && !others.is_empty()
+        {
+            let s = if others.len() == 1 { "" } else { "s" };
+            println!("This also frees port{s} {}.", list(others));
+        }
         for w in &ud.warnings {
             println!("Note: {w}");
         }
@@ -335,7 +354,7 @@ fn build_report(
         .zip(outcomes)
         .enumerate()
         .map(|(i, (u, o))| ReportUnitDoc {
-            ports: vec![u.port],
+            ports: u.ports.clone(),
             result: result_name(o).into(),
             forced: forced.get(i).copied().unwrap_or(false) || plan.options.force,
             port_free: matches!(o, UnitOutcome::Stopped | UnitOutcome::AlreadyGone),
@@ -503,7 +522,7 @@ fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
         let port = u.port;
         match o {
             UnitOutcome::Stopped if u.container.is_some() => {
-                println!("Stopped. Port {port} is free.");
+                println!("Stopped. {}", now_free(&u.ports));
             }
             UnitOutcome::Stopped => {
                 let n = plural(u.processes.len(), "process", "processes");
@@ -512,7 +531,7 @@ fn print_outcomes(plan: &StopPlan, outcomes: &[UnitOutcome], took: Duration) {
                 } else {
                     String::new()
                 };
-                println!("Stopped {n}{t}. Port {port} is free.");
+                println!("Stopped {n}{t}. {}", now_free(&u.ports));
             }
             UnitOutcome::AlreadyGone => println!("Port {port} was already free."),
             UnitOutcome::Refused(r) => {

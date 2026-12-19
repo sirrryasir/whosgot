@@ -2,23 +2,23 @@
 source: crates/whosgot-tui/tests/render.rs
 expression: h.text()
 ---
- whosgot   3 listeners   showing all   0 stale   0 exposed                        shared   every 2s
+ whosgot   3 listeners   showing all   0 stale   0 open to network                shared   every 2s
 ────────────────────────────────────────────────────────────────────────────────────────────────────
-   PORT^     BIND     PROJECT          APP                   ORIGIN         UP       STATE    CONN
-   3000      local    -                node ⊘                unknown?       1h                    0
- > 4000      local    -                (1001) ⊘              unknown?       -                     0
-   8080      all      -                (0) ⊘                 unknown?       -                     0
-
+   PORT^      BIND      PROJECT         APP                ORIGIN          UP       STATE      CONN
+   3000       local     -               node ⊘             unknown?        1h                     0
+ > 4000       local     -               (1001) ⊘           unknown?        -                      0
+   8080       all       -               (0) ⊘              unknown?        -                      0
 
 
 
           ┌─ Cannot stop port 4000 ──────────────────────────────────────────────────────┐
           │                                                                              │
+          │  whosgot cannot see which process holds port 4000, so there is nothing to    │
+          │  signal. It may belong to another user or to the system.                     │
+          │                                                                              │
           │  (1001)   127.0.0.1:4000                                                     │
           │                                                                              │
-          │  No process or container is known for port 4000. There is nothing to         │
-          │  signal.                                                                     │
-          │                                                                              │
+          │  e  restart whosgot elevated                                                 │
           │  n  close                                                                    │
           │                                                                              │
           └──────────────────────────────────────────────────────────────────────────────┘
@@ -31,4 +31,4 @@ expression: h.text()
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- 3 listeners have details hidden by the OS.  e restart elevated   enter what is missing
+ / filter   x stop   enter details   o open   ? help   q quit         3 partly hidden by the OS (e)

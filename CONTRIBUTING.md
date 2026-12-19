@@ -19,7 +19,7 @@ All three must pass before every commit. CI runs the same gate on Linux, macOS a
 | `crates/whosgot-containers` | Docker and Podman through the engine API. |
 | `crates/whosgot-tui`, `crates/whosgot-mcp` | The terminal UI and the MCP server. They depend on core only. |
 | `crates/whosgot` | The binary and CLI. The only crate that depends on `sys` and `containers`. |
-| `rules/` | Built-in framework, origin and protected-process rules, as TOML. |
+| `crates/whosgot-core/rules/` | Built-in framework, origin and protected-process rules, as TOML. |
 | `fixtures/scenarios/` | Recorded machine states for the fake probe. `fixtures/golden/` holds the expected JSON for each. |
 | `schema/` | The generated JSON Schema. Regenerate it with `cargo xtask schema`. |
 | `testbed/` | A small program the real-OS tests spawn as a listener. |
@@ -46,6 +46,14 @@ Test at the seams. The `Probe` and `Actuator` traits have fakes, and scenarios i
 ## Releases
 
 Releases are built by [dist](https://github.com/axodotdev/cargo-dist) from a version tag. The configuration is in `dist-workspace.toml`; after changing it, run `dist generate` to refresh `.github/workflows/release.yml`. Package manager templates are in `packaging/`.
+
+`whosgot` and the library crates it needs go to crates.io together: `cargo publish --workspace --dry-run` checks all of them, and CI builds each one from its package. `testbed`, `xtask` and `fuzz` stay unpublished. A file that a crate reads at build time must be inside that crate's directory, or the published crate does not build. The version is in the root `Cargo.toml`, once for the workspace and once next to each `whosgot-*` dependency.
+
+`cargo xtask notices` prints the licences of every library in the binaries; the release adds that file to the archives.
+
+## Security problems
+
+Do not open an issue or pull request for one. See [SECURITY.md](SECURITY.md).
 
 ## Commits
 

@@ -146,6 +146,9 @@ pub struct StopUnit {
     pub refusal: Option<Refusal>,
     pub protocol: Protocol,
     pub port: u16,
+    /// Every port nobody holds once this unit is stopped: `port` first, then the others of the
+    /// same processes or container.
+    pub ports: Vec<u16>,
     /// The listener's addresses at plan time. Verification only looks at sockets on these
     /// (an IPv4 socket is not the `::1` one). Empty: any socket on the port.
     pub binds: Vec<IpAddr>,

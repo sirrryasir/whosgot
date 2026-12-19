@@ -1,4 +1,7 @@
 //! `cargo xtask schema` writes schema/whosgot.v1.schema.json from the Rust types.
+//! `cargo xtask notices` prints the third-party licences that ship with the binaries.
+
+mod notices;
 
 use std::process::ExitCode;
 
@@ -18,8 +21,18 @@ fn main() -> ExitCode {
                 }
             }
         }
+        Some("notices") => match notices::notices() {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("cannot collect the licences: {e}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
-            eprintln!("usage: cargo xtask schema");
+            eprintln!("usage: cargo xtask schema|notices");
             ExitCode::FAILURE
         }
     }
