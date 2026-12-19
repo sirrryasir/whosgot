@@ -584,6 +584,15 @@ fn stop_desktop_app_unit_is_not_service_managed() {
 }
 
 #[test]
+fn stop_system_unit_named_app_is_still_service_managed() {
+    let mut h = sproc(200, 1, "api", &["/usr/bin/api"], Some(200));
+    h.cgroup = Some("0::/system.slice/app-api.service".into());
+    let r = raw(vec![socket("127.0.0.1:8080", &[200], 1000)], vec![h]);
+    let (_, p) = plan_with(r, Config::default(), &[8080], &cli_caller(false, false));
+    assert_eq!(p.units[0].kind, UnitKind::ServiceManaged);
+}
+
+#[test]
 fn stop_service_commands_name_the_launchd_domain() {
     use devports_core::model::{ServiceManager, ServiceUnit};
     use devports_core::stop::stop_command;

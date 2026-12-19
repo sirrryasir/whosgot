@@ -255,11 +255,11 @@ fn upsert<'a, 'b>(
 /// The systemd unit of a service, not of a login session, the user manager or a desktop
 /// app. Apps launched from a desktop run in transient `app-<id>[@<random>].service` units
 /// (like `app-*.scope`): a terminal there is not a service, and stopping that unit would
-/// close the terminal.
+/// close the terminal. Only under a user manager: a system unit may be named `app-*` too.
 pub(crate) fn service_unit(cgroup: &str) -> Option<&str> {
     let last = cgroup.rsplit('/').next()?;
-    (last.ends_with(".service") && !last.starts_with("user@") && !last.starts_with("app-"))
-        .then_some(last)
+    let desktop_app = last.starts_with("app-") && cgroup.contains("/user@");
+    (last.ends_with(".service") && !last.starts_with("user@") && !desktop_app).then_some(last)
 }
 
 pub fn from_container(c: &Container, rules: &Rules) -> Origin {

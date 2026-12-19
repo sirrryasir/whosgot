@@ -1457,7 +1457,7 @@
           "type": "array"
         },
         "result": {
-          "description": "`stopped`, `already-gone`, `refused`, `failed` or `respawned`.",
+          "description": "`stopped`, `already-gone`, `refused`, `failed`, `respawned` or `unknown` (every check of\nthe port failed, so it is not known whether it is free).",
           "type": "string"
         },
         "survivors": {
@@ -1482,6 +1482,7 @@
     "RestrictedDoc": {
       "properties": {
         "cause": {
+          "description": "`other_user`, `protected_process`, `hidepid`, `sandbox`, `engine_denied`, `unsupported`\nor `vanished` (the holder exited while it was being read).",
           "type": [
             "string",
             "null"

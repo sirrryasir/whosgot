@@ -3,7 +3,6 @@
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use serde_json::Value;
@@ -43,7 +42,7 @@ impl Env {
     /// The laptop after a day of use: the ledger has seen 3210 idle since the early morning.
     fn new() -> Self {
         let env = Self::with(laptop());
-        let dir = env.tmp.path().join("state/devports");
+        let dir = env.state();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("ledger.json"),
@@ -60,7 +59,20 @@ impl Env {
         }
     }
 
+    /// The state directory every command of this test uses. HOME and XDG_* do not move it on
+    /// Windows (known-folder API) or macOS (`~/Library`), so it is passed as `--state-dir`.
+    fn state(&self) -> PathBuf {
+        self.tmp.path().join("state/devports")
+    }
+
     fn command(&self) -> Command {
+        let mut c = self.bare();
+        c.arg("--state-dir").arg(self.state());
+        c
+    }
+
+    /// Without `--state-dir`, for the test that passes its own.
+    fn bare(&self) -> Command {
         let mut c = Command::cargo_bin("devports").unwrap();
         let t = self.tmp.path();
         c.current_dir(root())
@@ -72,6 +84,10 @@ impl Env {
             .env("XDG_DATA_HOME", t.join("data"))
             .env("NO_COLOR", "1")
             .env("TZ", "UTC");
+        // Winsock cannot load its providers without SystemRoot: every socket call fails.
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            c.env("SystemRoot", root);
+        }
         c
     }
 
@@ -86,7 +102,11 @@ impl Env {
 
     /// Runs `devports --scenario <laptop> <args>`.
     fn run(&self, args: &[&str]) -> Out {
-        let mut c = self.command();
+        let mut c = if args.contains(&"--state-dir") {
+            self.bare()
+        } else {
+            self.command()
+        };
         c.arg("--scenario").arg(&self.scenario).args(args);
         self.out(c)
     }
@@ -706,11 +726,14 @@ fn find_free_uses_the_config_range_and_lease() {
 
 #[test]
 fn wait_times_out_with_exit_6() {
-    let start = Instant::now();
     let o = run(&["wait", "1", "--timeout", "200ms"]);
     assert_eq!(o.code, 6, "{}", o.stderr);
-    assert!(start.elapsed() < Duration::from_secs(5));
     assert!(o.stderr.contains("Timed out"), "{}", o.stderr);
+    // The wait's own clock: process start-up on a loaded runner is not part of the timeout.
+    let j = run(&["wait", "1", "--timeout", "200ms", "--json"]);
+    assert_eq!(j.code, 6, "{}", j.stderr);
+    let waited = j.json()["results"][0]["waited_ms"].as_u64().unwrap();
+    assert!((200..5000).contains(&waited), "{waited}");
 }
 
 #[test]
@@ -1232,7 +1255,11 @@ fn unreachable_engine_is_a_diagnostic_not_an_error() {
         .iter()
         .map(|d| d["code"].as_str().unwrap())
         .collect();
-    assert!(codes.contains(&"containers.unreachable"), "{codes:?}");
+    assert!(
+        codes.contains(&"containers.unreachable"),
+        "{codes:?}\n{}",
+        o.stderr
+    );
 }
 
 #[test]
@@ -1298,16 +1325,16 @@ fn wait_exits_130_on_ctrl_c() {
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped());
     let mut child = c.spawn().unwrap();
-    std::thread::sleep(Duration::from_millis(700));
+    std::thread::sleep(std::time::Duration::from_millis(700));
     let killed = std::process::Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(killed.success());
-    let began = Instant::now();
+    let began = std::time::Instant::now();
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(130), "{status:?}");
-    assert!(began.elapsed() < Duration::from_secs(5));
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
 }
 
 #[test]

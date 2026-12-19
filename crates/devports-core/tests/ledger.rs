@@ -100,6 +100,11 @@ fn unchanged_record_does_not_rewrite() {
     l.record(&snap(900)).unwrap();
     // A read-only directory makes any rewrite fail; an unchanged record must not try.
     std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o555)).unwrap();
+    // root (a container or WSL CI job) ignores the mode, so nothing here would fail to write.
+    if std::fs::File::create(sub.join("probe")).is_ok() {
+        eprintln!("skipped: this user can write into a read-only directory (running as root)");
+        return;
+    }
     let same = l.record(&snap(900));
     let changed = l.record(&snap(950));
     std::fs::set_permissions(&sub, std::fs::Permissions::from_mode(0o755)).unwrap();

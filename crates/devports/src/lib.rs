@@ -85,14 +85,11 @@ fn dispatch(cli: Cli, args: &[OsString]) -> Outcome {
         );
     }
     // An elevated run in the invoking user's state directory hands its files back at the end.
-    let give_back = cli
-        .global
-        .state_dir
-        .clone()
-        .filter(|_| !scripted && elevate::already_elevated());
     let ctx = Ctx::new(cli.global);
     let code = run_command(&ctx, cli.command);
-    if let Some(d) = give_back {
+    // Also a plain `sudo devports ...`, which has no --state-dir but writes the user's own default.
+    if let Some(d) = elevate::give_back_dir(ctx.state_dir(), scripted, elevate::already_elevated())
+    {
         elevate::give_back(&d);
     }
     code

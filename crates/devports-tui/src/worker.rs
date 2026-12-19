@@ -122,6 +122,16 @@ pub struct Stops {
     pub handle: JoinHandle<()>,
 }
 
+impl Stops {
+    /// Ends the stop thread when the UI cannot go on: the running unit finishes (and is logged,
+    /// spec 9.6), nothing more is started.
+    pub fn end(self, req: &Sender<Request>) {
+        self.interrupt.store(true, Ordering::SeqCst);
+        let _ = req.send(Request::Quit);
+        let _ = self.handle.join();
+    }
+}
+
 /// Runs each plan with `engine`, one at a time, and reports back on `out`. `again` asks the
 /// refresh thread for a new list once a stop is done.
 fn stop_thread(
@@ -382,5 +392,50 @@ mod tests {
         req.send(Request::Quit).unwrap();
         worker.join().unwrap();
         stops.handle.join().unwrap();
+    }
+
+    #[test]
+    fn stop_running_unit_finishes_when_the_ui_ends_the_stop_thread() {
+        let mut planner = engine(Box::new(laptop()));
+        let (snap, _) = planner.refresh(Depth::Fast).unwrap();
+        let id = snap
+            .listeners
+            .iter()
+            .find(|l| l.port == 3210)
+            .unwrap()
+            .id
+            .clone();
+        let plan = planner.plan_stop(&snap, &[id], &StopOptions::default(), &caller(false));
+        let (open, gate) = channel();
+        let stopper = engine(Box::new(Gate {
+            inner: laptop(),
+            open: gate,
+        }));
+        let (out, events) = channel();
+        let (req, worker, stops) = spawn(
+            engine(Box::new(laptop())).with_seal_of(&planner),
+            stopper,
+            Duration::from_millis(5),
+            None,
+            out,
+        );
+        req.send(Request::ExecuteStop(plan)).unwrap();
+        while !stops.busy.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(open);
+        });
+        // The refresh thread died: the stop is not abandoned between its steps.
+        stops.end(&req);
+        release.join().unwrap();
+        assert!(
+            events
+                .try_iter()
+                .any(|e| matches!(e, Event::StopFinished(..))),
+            "the running stop was cut off"
+        );
+        worker.join().unwrap();
     }
 }

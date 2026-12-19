@@ -539,3 +539,27 @@ fn leases_of_an_exited_mcp_server_are_dropped_on_read() {
     );
     assert_eq!(e.find_free(&req, &cli()).unwrap().ports, [3000]);
 }
+
+#[test]
+fn elevated_engine_uses_the_given_home_for_project_detection() {
+    let t = projects();
+    let home = t.path().join("home-decoy");
+    let mut p = sproc(10, 1, "node", &["node", "server.js"], None);
+    p.cwd = Some(home.join("work/scratch"));
+    let r = raw(vec![socket("127.0.0.1:3000", &[10], 1000)], vec![p]);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let mut plain = engine(vec![r.clone()], &c, dir.path());
+    let (s, _) = plain.refresh(Depth::Fast).unwrap();
+    assert!(
+        s.listeners[0].project.is_some(),
+        "the decoy matches without a home"
+    );
+    // Elevated as root, the engine is told the invoking user's home.
+    let mut e = engine(vec![r], &c, dir.path()).with_home(Some(home));
+    let (s, _) = e.refresh(Depth::Fast).unwrap();
+    assert!(
+        s.listeners[0].project.is_none(),
+        "{:?}",
+        s.listeners[0].project
+    );
+}

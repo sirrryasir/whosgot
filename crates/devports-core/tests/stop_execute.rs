@@ -409,6 +409,98 @@ fn group_kill_reaches_member_after_leader_exits() {
 }
 
 #[test]
+fn stop_force_step_rechecks_the_group() {
+    let before = tree(true);
+    let mut fake = fake_for(&before);
+    fake.ignores_term.insert(key(203));
+    let act = SharedActuator::new(fake);
+    // During the grace wait a setuid helper of another user joined group 200.
+    let mut late = before.clone();
+    let mut helper = sproc(950, 200, "helper", &["helper"], Some(200));
+    helper.uid = Some(2000);
+    late.processes.push(helper);
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let r = run(
+        vec![before.clone(), before.clone(), late, gone()],
+        act.clone(),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert!(
+        !r.calls.iter().any(|c| matches!(
+            c,
+            Call::SignalGroup {
+                sig: Signal::Kill,
+                ..
+            }
+        )),
+        "{:?}",
+        r.calls
+    );
+    assert!(
+        r.calls.contains(&Call::Signal(key(203), Signal::Kill)),
+        "{:?}",
+        r.calls
+    );
+    assert_eq!(r.report.units, [UnitOutcome::Stopped]);
+}
+
+fn windows_tree(listening: bool) -> RawSnapshot {
+    let socks = if listening {
+        vec![socket("127.0.0.1:3000", &[200], 0)]
+    } else {
+        vec![]
+    };
+    let procs = if listening {
+        vec![
+            win_proc(100, 1, "pwsh", &["pwsh"], ME_SID),
+            win_proc(200, 100, "node", &["node", "a.js"], ME_SID),
+        ]
+    } else {
+        vec![win_proc(100, 1, "pwsh", &["pwsh"], ME_SID)]
+    };
+    let mut r = raw(socks, procs);
+    r.host = windows_host();
+    for s in &mut r.sockets {
+        s.uid = None;
+    }
+    r
+}
+
+#[test]
+fn stop_windows_goes_straight_to_kill_when_graceful_was_skipped() {
+    let before = windows_tree(true);
+    let c = clock();
+    let start = c.now();
+    let mut fake = fake_for(&before);
+    fake.clock = Some(c.clone());
+    fake.results
+        .push_back(Err(ActionError::Unsupported("no console".into())));
+    let dir = TempDir::new().unwrap();
+    let r = run(
+        vec![before.clone(), before, windows_tree(false)],
+        SharedActuator::new(fake),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert_eq!(r.report.units, [UnitOutcome::Stopped]);
+    assert!(
+        matches!(r.calls[0], Call::CloseGracefully(..)),
+        "{:?}",
+        r.calls
+    );
+    assert_eq!(
+        r.calls[1],
+        Call::Signal(key(200), Signal::Kill),
+        "{:?}",
+        r.calls
+    );
+    assert!(c.now().duration_since(start).unwrap() < Duration::from_secs(5));
+}
+
+#[test]
 fn survivor_of_kill_is_reported() {
     let before = tree(false);
     let mut fake = fake_for(&before);
@@ -792,4 +884,107 @@ fn stop_interrupt_finishes_the_running_unit_skips_the_rest_and_logs() {
         log.contains("\"port\":3001") && log.contains("\"failed\""),
         "{log}"
     );
+}
+
+/// WSL2: the holder's group lives outside the pid namespace, so the probe reports no group.
+/// The stop takes the rule 4 chain and signals each process, never a group.
+#[test]
+fn stop_holder_with_no_group_takes_the_chain_not_a_group_stop() {
+    let mut before = tree(true);
+    for p in before.processes.iter_mut().filter(|p| p.pid >= 200) {
+        p.pgid = None;
+    }
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let r = run(
+        vec![before.clone(), before.clone(), gone()],
+        actuator_for(&before),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert_eq!(
+        r.plan.units[0].kind,
+        devports_core::stop::UnitKind::ProcessChain
+    );
+    assert_eq!(r.plan.units[0].pgid, None);
+    assert_eq!(r.report.units, [UnitOutcome::Stopped]);
+    let sent: Vec<_> = signals(&r.calls).into_iter().cloned().collect();
+    assert_eq!(
+        sent,
+        [200, 201, 202, 203].map(|p| Call::Signal(key(p), Signal::Term))
+    );
+}
+
+/// The npm group plus helper 204, which the kernel lists in group 200 but whose details were
+/// refused (macOS `proc_pidinfo` on another user's process): owner unknown.
+fn tree_with_member(owner_known: bool) -> RawSnapshot {
+    let mut r = tree(true);
+    let mut helper = sproc(204, 1, "helper", &["helper"], Some(200));
+    if !owner_known {
+        helper.uid = None;
+        helper.user = None;
+        helper.cmdline = None;
+    }
+    r.processes.push(helper);
+    r
+}
+
+fn plan_for(r: &RawSnapshot) -> StopPlan {
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let mut engine = stop_engine(vec![r.clone()], &c, dir.path(), actuator_for(r));
+    let (snap, _) = engine.refresh(Depth::Fast).unwrap();
+    engine.plan_stop(
+        &snap,
+        &[lid(&snap, 3000)],
+        &StopOptions::default(),
+        &cli_caller(false, false),
+    )
+}
+
+/// A group member whose owner cannot be determined: rule 3 is refused and the plan takes the
+/// rule 4 chain, which leaves the member alone.
+#[test]
+fn stop_group_with_an_unreadable_member_is_not_a_group_stop() {
+    let plan = plan_for(&tree_with_member(false));
+    let u = &plan.units[0];
+    assert_eq!(u.refusal, None);
+    assert_eq!(u.kind, devports_core::stop::UnitKind::ProcessChain);
+    assert_eq!(u.pgid, None);
+    let pids: Vec<u32> = u.processes.iter().map(|k| k.pid).collect();
+    assert_eq!(pids, [200, 201, 202, 203]);
+}
+
+/// Every member known and mine: rule 3 still takes the whole group.
+#[test]
+fn stop_group_fully_known_still_uses_the_group() {
+    let plan = plan_for(&tree_with_member(true));
+    let u = &plan.units[0];
+    assert_eq!(u.refusal, None);
+    assert_eq!(u.kind, devports_core::stop::UnitKind::ProcessGroup);
+    assert_eq!(u.pgid, Some(200));
+    let mut pids: Vec<u32> = u.processes.iter().map(|k| k.pid).collect();
+    pids.sort();
+    assert_eq!(pids, [200, 201, 202, 203, 204]);
+}
+
+/// Planned as a group, but the fresh look cannot list the group (the probe then reports no
+/// group): nothing is signalled.
+#[test]
+fn stop_group_unknown_at_execute_is_a_stale_plan() {
+    let before = tree(true);
+    let mut unknown = before.clone();
+    for p in &mut unknown.processes {
+        p.pgid = None;
+    }
+    let (c, dir) = (clock(), TempDir::new().unwrap());
+    let r = run(
+        vec![before.clone(), unknown],
+        actuator_for(&before),
+        &c,
+        &dir,
+        StopOptions::default(),
+    );
+    assert_eq!(r.plan.units[0].pgid, Some(200));
+    assert_eq!(r.report.units, [UnitOutcome::StalePlan]);
+    assert!(signals(&r.calls).is_empty(), "{:?}", r.calls);
 }

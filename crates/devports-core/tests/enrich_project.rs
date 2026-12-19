@@ -105,10 +105,7 @@ fn project_markers_added_after_a_cached_scan_are_seen() {
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
     std::fs::create_dir(root.join("a")).unwrap();
     std::fs::create_dir(root.join("b")).unwrap();
-    std::fs::File::open(&root)
-        .unwrap()
-        .set_modified(old)
-        .unwrap();
+    open_dir(&root).set_modified(old).unwrap();
     let mut cache = ProjectCache::default();
     let first = detect(&root.join("a"), None, &mut cache).unwrap();
     assert_eq!(first.markers, vec!["package.json"]);
@@ -136,4 +133,20 @@ fn cache_drops_entries_no_refresh_used() {
         cache.next_refresh();
     }
     assert!(cache.is_empty());
+}
+
+/// A directory handle that can change the directory's times. Windows opens a directory only
+/// with FILE_FLAG_BACKUP_SEMANTICS, and setting a time needs FILE_WRITE_ATTRIBUTES.
+fn open_dir(p: &std::path::Path) -> std::fs::File {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .access_mode(0x0100) // FILE_WRITE_ATTRIBUTES
+            .custom_flags(0x0200_0000) // FILE_FLAG_BACKUP_SEMANTICS
+            .open(p)
+            .unwrap()
+    }
+    #[cfg(not(windows))]
+    std::fs::File::open(p).unwrap()
 }

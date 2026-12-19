@@ -265,6 +265,15 @@ fn broken_mcp_section_allows_no_stops() {
 }
 
 #[test]
+fn projects_typo_is_not_read_as_a_protect_typo() {
+    let c = load("[[projects]]\nname = \"a\"\n");
+    assert!(!c.protect_invalid);
+    assert!(c.diagnostics.iter().any(|d| d.code == "config.unknown_key"));
+    // A real protect typo still fails closed.
+    assert!(load("[protec]\nprocesses = [\"x\"]\n").protect_invalid);
+}
+
+#[test]
 fn misspelt_mcp_key_is_restrictive() {
     use devports_core::config::McpScope;
     let c = load("[mcp]\nallow_stoop = \"none\"\n");

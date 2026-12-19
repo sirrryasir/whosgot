@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::Once;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use devports_core::error::ActionError;
@@ -15,26 +15,42 @@ use devports_core::probe::{Probe, Signal, Want};
 use devports_core::raw::{RawProcess, RawSnapshot, RawSocket};
 use std::os::unix::process::CommandExt;
 
+/// Builds the testbed and asks cargo where it put it: the test binary's own directory is not
+/// the target directory under cargo's per-package build-dir layout.
 fn testbed_path() -> PathBuf {
-    static BUILD: Once = Once::new();
-    let mut p = std::env::current_exe().expect("exe");
-    p.pop();
-    if p.ends_with("deps") {
-        p.pop();
-    }
-    p.push("devports-testbed");
-    BUILD.call_once(|| {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
         // The testbed must come from the same profile as this test binary.
         let mut build = Command::new(cargo);
-        build.args(["build", "-q", "-p", "devports-testbed"]);
+        build.args([
+            "build",
+            "-q",
+            "-p",
+            "devports-testbed",
+            "--message-format=json",
+        ]);
         if !cfg!(debug_assertions) {
             build.arg("--release");
         }
-        let st = build.status().expect("cargo build");
-        assert!(st.success());
-    });
-    p
+        let out = build
+            .stderr(Stdio::inherit())
+            .output()
+            .expect("cargo build");
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| {
+                l.contains("\"compiler-artifact\"") && l.contains("\"name\":\"devports-testbed\"")
+            })
+            .find_map(|l| {
+                let rest = l.split("\"executable\":\"").nth(1)?;
+                // JSON escapes: only backslashes (Windows paths) matter here.
+                Some(PathBuf::from(rest.split('"').next()?.replace("\\\\", "\\")))
+            })
+            .expect("cargo reports the testbed executable")
+    })
+    .clone()
 }
 
 /// A testbed process group, killed on drop.
@@ -64,10 +80,14 @@ impl Bed {
 
 impl Drop for Bed {
     fn drop(&mut self) {
-        // SAFETY-free: kill(-pgid) through the shell keeps the test code free of unsafe.
-        let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{}", self.child.id())])
-            .status();
+        // killpg directly: procps-ng 4.0.4 `kill -KILL -<pgid>` (Ubuntu 24.04) sends the
+        // signal to -1, every process of the user, which took down the CI runner.
+        if let Some(g) = i32::try_from(self.child.id())
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(g, rustix::process::Signal::KILL);
+        }
         let _ = self.child.wait();
     }
 }
@@ -264,7 +284,9 @@ fn respawn_reported() {
         socket(&s, bed.port)
             .and_then(|k| k.holders.first().copied())
             .filter(|p| *p != first)
-            .map(|p| (p, proc(&s, p).ppid))
+            // The socket scan and the process list are separate reads: a child respawned
+            // between them is a holder not yet in the list, so look again.
+            .and_then(|p| Some((p, s.processes.iter().find(|q| q.pid == p)?.ppid)))
     })
     .expect("listener returns on the same port");
     assert_eq!(back.1, Some(bed.pid()));
@@ -347,14 +369,26 @@ fn stop_group_refuses_ancestor_group() {
     let mut checked = 0;
     while let Some(p) = snap.processes.iter().find(|p| p.pid == pid) {
         let leader = p.key();
-        let pgid = p.pgid.expect("pgid");
-        assert!(
-            matches!(
-                act.signal_group(pgid, &leader, Signal::Term),
-                Err(ActionError::Refused(_))
-            ),
-            "group {pgid} of pid {pid} must be refused"
-        );
+        // A group outside this pid namespace (the WSL2 init chain, a container's caller) is
+        // reported as `None`: there is no group here to signal, so only the pid refusal below
+        // applies to it. The kernel itself must say so (group 0), not just the probe.
+        if let Some(pgid) = p.pgid {
+            assert!(
+                matches!(
+                    act.signal_group(pgid, &leader, Signal::Term),
+                    Err(ActionError::Refused(_))
+                ),
+                "group {pgid} of pid {pid} must be refused"
+            );
+        } else if cfg!(target_os = "linux") {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).expect("stat");
+            let (_, after_name) = stat.rsplit_once(')').expect("stat has a name");
+            assert_eq!(
+                after_name.split_whitespace().nth(2),
+                Some("0"),
+                "the probe missed the group of pid {pid}"
+            );
+        }
         if pid != std::process::id() {
             assert!(
                 matches!(
@@ -521,11 +555,13 @@ fn macos_probe_and_stop_by_microsecond_stamp() {
     assert!(act.wait_exit(&[k], Duration::from_secs(3)).is_empty());
 }
 
-// Each scenario above runs against both Linux socket readers.
+// Each scenario above runs with the OS's default socket reader (`_default_reader`: netlink
+// on Linux, the `listeners` crate and libproc on macOS) and, on Linux only, with /proc/net
+// (`_procnet`).
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn probe_finds_testbed_listener_netlink() {
+fn probe_finds_testbed_listener_default_reader() {
     let _g = serial();
     probe_finds_testbed_listener();
 }
@@ -541,7 +577,7 @@ fn probe_finds_testbed_listener_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn probe_project_from_testbed_cwd_netlink() {
+fn probe_project_from_testbed_cwd_default_reader() {
     let _g = serial();
     probe_project_from_testbed_cwd();
 }
@@ -557,7 +593,7 @@ fn probe_project_from_testbed_cwd_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn prefork_both_holders_reported_netlink() {
+fn prefork_both_holders_reported_default_reader() {
     let _g = serial();
     prefork_both_holders_reported();
 }
@@ -573,7 +609,7 @@ fn prefork_both_holders_reported_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn probe_survives_vanishing_process_netlink() {
+fn probe_survives_vanishing_process_default_reader() {
     let _g = serial();
     probe_survives_vanishing_process();
 }
@@ -589,7 +625,7 @@ fn probe_survives_vanishing_process_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn connection_count_changes_netlink() {
+fn connection_count_changes_default_reader() {
     let _g = serial();
     connection_count_changes();
 }
@@ -605,7 +641,7 @@ fn connection_count_changes_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn stop_graceful_netlink() {
+fn stop_graceful_default_reader() {
     let _g = serial();
     stop_graceful();
 }
@@ -621,7 +657,7 @@ fn stop_graceful_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn stop_forced_when_sigterm_ignored_netlink() {
+fn stop_forced_when_sigterm_ignored_default_reader() {
     let _g = serial();
     stop_forced_when_sigterm_ignored();
 }
@@ -637,7 +673,7 @@ fn stop_forced_when_sigterm_ignored_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn chain_stop_leaves_sibling_netlink() {
+fn chain_stop_leaves_sibling_default_reader() {
     let _g = serial();
     chain_stop_leaves_sibling();
 }
@@ -653,7 +689,7 @@ fn chain_stop_leaves_sibling_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn respawn_reported_netlink() {
+fn respawn_reported_default_reader() {
     let _g = serial();
     respawn_reported();
 }
@@ -669,7 +705,7 @@ fn respawn_reported_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn actuator_refuses_pid1_self_and_parent_netlink() {
+fn actuator_refuses_pid1_self_and_parent_default_reader() {
     let _g = serial();
     actuator_refuses_pid1_self_and_parent();
 }
@@ -685,7 +721,7 @@ fn actuator_refuses_pid1_self_and_parent_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn actuator_refuses_start_time_mismatch_netlink() {
+fn actuator_refuses_start_time_mismatch_default_reader() {
     let _g = serial();
     actuator_refuses_start_time_mismatch();
 }
@@ -701,7 +737,7 @@ fn actuator_refuses_start_time_mismatch_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn stop_group_signals_only_its_members_netlink() {
+fn stop_group_signals_only_its_members_default_reader() {
     let _g = serial();
     stop_group_signals_only_its_members();
 }
@@ -717,7 +753,7 @@ fn stop_group_signals_only_its_members_procnet() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn stop_group_refuses_ancestor_group_netlink() {
+fn stop_group_refuses_ancestor_group_default_reader() {
     let _g = serial();
     stop_group_refuses_ancestor_group();
 }
@@ -750,7 +786,7 @@ fn prefork_holders_complete_in_a_private_netns() {
     }
     let exe = std::env::current_exe().expect("exe");
     let script = format!(
-        "ip link set lo up && exec '{}' prefork_both_holders_reported_netlink --exact",
+        "ip link set lo up && exec '{}' prefork_both_holders_reported_default_reader --exact",
         exe.display()
     );
     let out = Command::new("unshare")
@@ -761,6 +797,21 @@ fn prefork_holders_complete_in_a_private_netns() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{text}\n{err}");
     assert!(text.contains("running 1 test"), "{text}\n{err}");
+}
+
+/// The real probe without cgroups. GitHub's Linux runners run each job inside a system
+/// service (hosted-compute-agent.service), so everything a test starts is refused as
+/// service-managed (spec 9.6 rule 2) before the rule under test is reached.
+struct OutsideServices(Box<dyn Probe>);
+
+impl Probe for OutsideServices {
+    fn observe(&mut self, want: &Want) -> Result<RawSnapshot, devports_core::error::ProbeError> {
+        let mut snap = self.0.observe(want)?;
+        for p in &mut snap.processes {
+            p.cgroup = None;
+        }
+        Ok(snap)
+    }
 }
 
 /// Spec 9.6 rule 3 through the real probe: a job whose listener has a child that holds no
@@ -803,7 +854,7 @@ fn stop_plan_takes_group_with_non_holder_child() {
     let mut cfg = Config::default();
     cfg.containers.enabled = false;
     let mut engine = Engine::new(
-        new_probe(),
+        Box::new(OutsideServices(new_probe())),
         Box::new(devports_core::testing::FakeActuator::default()),
         cfg,
         std::sync::Arc::new(SystemClock),
@@ -840,7 +891,7 @@ fn stop_plan_takes_group_with_non_holder_child() {
 
 #[test]
 #[cfg_attr(not(feature = "real-os"), ignore)]
-fn stop_plan_takes_group_with_non_holder_child_netlink() {
+fn stop_plan_takes_group_with_non_holder_child_default_reader() {
     let _g = serial();
     stop_plan_takes_group_with_non_holder_child();
 }

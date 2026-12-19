@@ -61,9 +61,39 @@ pub fn build_engine(g: &Global, mut config: Config) -> anyhow::Result<Engine> {
     let acting_for = g
         .elevated_for
         .filter(|_| devports_sys::host_info().elevated);
-    let engine =
+    let mut engine =
         Engine::new(probe, actuator, config, Arc::new(SystemClock)).with_acting_for(acting_for);
+    // Root's home would make the home-directory guard in project detection miss the user's.
+    if let Some(home) = acting_for.and_then(home_of) {
+        engine = engine.with_home(Some(home));
+    }
     Ok(with_state_dir(engine, g))
+}
+
+/// The home directory the account database gives for `uid`.
+#[cfg(unix)]
+fn home_of(uid: u32) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buf = vec![0 as libc::c_char; 4096];
+    // SAFETY: `pwd` and `buf` outlive the call; `out` is read only when it is non-null, and
+    // `pw_dir` then points into `buf`.
+    unsafe {
+        let mut pwd: libc::passwd = std::mem::zeroed();
+        let mut out: *mut libc::passwd = std::ptr::null_mut();
+        if libc::getpwuid_r(uid, &raw mut pwd, buf.as_mut_ptr(), buf.len(), &raw mut out) != 0
+            || out.is_null()
+            || pwd.pw_dir.is_null()
+        {
+            return None;
+        }
+        let dir = std::ffi::CStr::from_ptr(pwd.pw_dir).to_bytes();
+        (!dir.is_empty()).then(|| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(dir)))
+    }
+}
+
+#[cfg(not(unix))]
+fn home_of(_uid: u32) -> Option<std::path::PathBuf> {
+    None
 }
 
 /// `--state-dir`: the invoking user's ledger, leases and actions log (spec 4.12).
@@ -463,5 +493,14 @@ mod fake {
             config,
             Arc::new(clock),
         ))
+    }
+}
+
+#[cfg(all(test, unix))]
+mod home_tests {
+    #[test]
+    fn home_of_root_and_of_a_missing_user() {
+        assert!(super::home_of(0).is_some());
+        assert_eq!(super::home_of(4_000_000_000), None);
     }
 }

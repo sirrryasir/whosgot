@@ -239,6 +239,8 @@ pub struct OwnerDoc {
 pub struct RestrictedDoc {
     pub is_restricted: bool,
     pub missing: Vec<String>,
+    /// `other_user`, `protected_process`, `hidepid`, `sandbox`, `engine_denied`, `unsupported`
+    /// or `vanished` (the holder exited while it was being read).
     pub cause: Option<String>,
 }
 
@@ -859,7 +861,8 @@ pub struct PlanDoc {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportUnitDoc {
     pub ports: Vec<u16>,
-    /// `stopped`, `already-gone`, `refused`, `failed` or `respawned`.
+    /// `stopped`, `already-gone`, `refused`, `failed`, `respawned` or `unknown` (every check of
+    /// the port failed, so it is not known whether it is free).
     pub result: String,
     pub forced: bool,
     pub port_free: bool,

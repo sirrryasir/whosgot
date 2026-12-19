@@ -39,12 +39,17 @@ pub(crate) struct Ctx<'a> {
     me_uid: Option<Uid>,
     me_user: Option<String>,
     pub windows: bool,
+    acting_for: Option<u32>,
     protect: Vec<Query>,
     /// A `[protect]` filter does not parse: user protections are incomplete.
     protect_bad: bool,
 }
 
 impl<'a> Ctx<'a> {
+    fn acting_uid(&self) -> Option<u32> {
+        acting_uid(self.snap.host.uid, self.acting_for, self.windows)
+    }
+
     pub fn new(
         snap: &'a Snapshot,
         config: &'a Config,
@@ -93,6 +98,7 @@ impl<'a> Ctx<'a> {
             me_uid,
             me_user,
             windows,
+            acting_for,
             protect_bad: parsed.iter().any(Option::is_none),
             protect: parsed.into_iter().flatten().collect(),
         }
@@ -252,6 +258,12 @@ fn blank(target: ListenerId, protocol: Protocol, port: u16, kind: UnitKind) -> S
         overridden: Vec::new(),
         warnings: Vec::new(),
     }
+}
+
+/// The uid a user-scope service command is for: the user an elevated run acts for, else the
+/// user devports runs as. Never root's own id under `--elevate`.
+fn acting_uid(host_uid: Option<u32>, acting_for: Option<u32>, windows: bool) -> Option<u32> {
+    acting_for.filter(|_| !windows).or(host_uid)
 }
 
 /// The command that stops a service-managed listener (spec 4.5). `uid` is the user devports
@@ -454,7 +466,7 @@ fn checks(ctx: &Ctx<'_>, l: &Listener, u: &StopUnit, caller: &Caller) -> Vec<Ref
             format!(
                 "Managed by {}. Stop it with: {}",
                 s.unit,
-                stop_command(s, ctx.snap.host.uid)
+                stop_command(s, ctx.acting_uid())
             ),
         );
     }
@@ -658,5 +670,26 @@ pub(crate) fn plan(
         options: opts.clone(),
         caller: caller.label(),
         seal: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_service_command_uses_the_acting_user_not_root() {
+        assert_eq!(acting_uid(Some(0), Some(501), false), Some(501));
+        assert_eq!(acting_uid(Some(501), None, false), Some(501));
+        assert_eq!(acting_uid(None, Some(501), true), None);
+        let u = ServiceUnit {
+            manager: ServiceManager::Launchd,
+            unit: "com.example.web".into(),
+            user_scope: true,
+        };
+        assert_eq!(
+            stop_command(&u, acting_uid(Some(0), Some(501), false)),
+            "launchctl bootout gui/501/com.example.web"
+        );
     }
 }

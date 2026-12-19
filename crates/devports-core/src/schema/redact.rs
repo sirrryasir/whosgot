@@ -67,6 +67,35 @@ const MYSQL: [&str; 9] = [
     "mariadb-dump",
 ];
 
+/// Programs whose `-p NUMBER` is a port. For any other, a bare number after `-p` is masked
+/// (`sshpass -p 482913`). Mappings such as `8080:80` are ports for every program.
+const PORT_TOOLS: [&str; 24] = [
+    "docker",
+    "podman",
+    "nerdctl",
+    "kubectl",
+    "ssh",
+    "scp",
+    "sftp",
+    "rsync",
+    "mosh",
+    "nc",
+    "ncat",
+    "netcat",
+    "telnet",
+    "socat",
+    "psql",
+    "pg_dump",
+    "redis-cli",
+    "mongosh",
+    "node",
+    "npm",
+    "npx",
+    "pnpm",
+    "yarn",
+    "bun",
+];
+
 /// Prefixes that negate a word: `--detoken`, `--nopassword` name no secret.
 const NEGATIONS: [&str; 6] = ["de", "un", "no", "non", "dis", "anti"];
 
@@ -127,6 +156,34 @@ pub fn command_line(args: &[String]) -> Vec<String> {
         let base = base.strip_suffix(".exe").unwrap_or(base);
         MYSQL.contains(&base.to_ascii_lowercase().as_str())
     });
+    let base = args.first().map_or("", |a0| {
+        let b = a0.rsplit(['/', '\\']).next().unwrap_or(a0);
+        b.strip_suffix(".exe").unwrap_or(b)
+    });
+    let base = base.to_ascii_lowercase();
+    let port_tool = PORT_TOOLS.contains(&base.as_str())
+        || [
+            "python",
+            "ruby",
+            "php",
+            "java",
+            "deno",
+            "next",
+            "vite",
+            "serve",
+            "rails",
+            "uvicorn",
+            "gunicorn",
+            "hypercorn",
+            "puma",
+            "rackup",
+            "bundle",
+            "flask",
+            "hugo",
+            "jekyll",
+        ]
+        .iter()
+        .any(|p| base.starts_with(p));
     args.iter()
         .enumerate()
         .map(|(i, arg)| {
@@ -135,7 +192,7 @@ pub fn command_line(args: &[String]) -> Vec<String> {
                 next = Next::Plain;
                 return format!("-p{MASK}");
             }
-            let (out, n) = word(arg, next);
+            let (out, n) = word(arg, next, port_tool);
             next = n;
             out
         })
@@ -153,7 +210,7 @@ pub fn text(s: &str) -> String {
     }
 }
 
-fn word(w: &str, next: Next) -> (String, Next) {
+fn word(w: &str, next: Next, port_tool: bool) -> (String, Next) {
     if !is_flag(w) {
         match next {
             Next::Secret if scheme(w) => return (MASK.into(), Next::Secret),
@@ -161,7 +218,10 @@ fn word(w: &str, next: Next) -> (String, Next) {
             Next::Header => return (MASK.into(), Next::Header),
             Next::UserPass => return (user_pass(w), Next::Plain),
             // A port mapping or a path (`mkdir -p ./dir`) is not a password.
-            Next::PortOrPass if port_like(w) || w.starts_with(['/', '.', '~']) => {
+            Next::PortOrPass
+                if (port_like(w) && (port_tool || !w.chars().all(|c| c.is_ascii_digit())))
+                    || w.starts_with(['/', '.', '~']) =>
+            {
                 return (w.to_string(), Next::Plain);
             }
             Next::PortOrPass => return (MASK.into(), Next::Plain),

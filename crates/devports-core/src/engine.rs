@@ -251,6 +251,13 @@ impl Engine {
         self
     }
 
+    /// The home directory project detection guards (spec 3.7). An elevated run passes the
+    /// user's, not root's.
+    pub fn with_home(mut self, home: Option<PathBuf>) -> Self {
+        self.home = home;
+        self
+    }
+
     /// Keep the ledger and leases in `state_dir` instead of the platform location.
     pub fn with_paths(mut self, state_dir: PathBuf) -> Self {
         self.state_dir = Some(state_dir);

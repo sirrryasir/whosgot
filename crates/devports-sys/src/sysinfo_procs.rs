@@ -31,29 +31,35 @@ impl SysinfoProcs {
 /// The start stamp the actuator compares: microseconds on macOS (libproc), 100 ns FILETIME
 /// ticks on Windows (GetProcessTimes). Falls back to sysinfo's seconds scaled to the same
 /// unit, which only happens for a process the OS will not let us open (the actuator cannot
-/// signal it either).
-fn stamp(pid: u32, secs: u64) -> (u64, SystemTime) {
+/// signal it either). macOS also gives the process group from the same call; Windows has none.
+fn stamp(pid: u32, secs: u64) -> (u64, SystemTime, Option<u32>) {
     #[cfg(target_os = "macos")]
     {
-        let micros = crate::macos::bsd(pid).map_or(secs * 1_000_000, |b| b.start_micros);
-        (micros, UNIX_EPOCH + Duration::from_micros(micros))
+        let bsd = crate::macos::bsd(pid);
+        let micros = bsd.as_ref().map_or(secs * 1_000_000, |b| b.start_micros);
+        let pgid = bsd.map(|b| b.pgid).filter(|g| *g > 0);
+        (micros, UNIX_EPOCH + Duration::from_micros(micros), pgid)
     }
     #[cfg(windows)]
     {
         let ticks = crate::windows::start_ticks_alive(pid)
             .unwrap_or((secs + crate::windows::EPOCH_GAP_SECS) * 10_000_000);
         let since_epoch = ticks.saturating_sub(crate::windows::EPOCH_GAP_SECS * 10_000_000);
-        (ticks, UNIX_EPOCH + Duration::from_nanos(since_epoch * 100))
+        (
+            ticks,
+            UNIX_EPOCH + Duration::from_nanos(since_epoch * 100),
+            None,
+        )
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = pid;
-        (secs, UNIX_EPOCH + Duration::from_secs(secs))
+        (secs, UNIX_EPOCH + Duration::from_secs(secs), None)
     }
 }
 
 fn basic(pid: &Pid, p: &Process) -> RawProcess {
-    let (start_raw, started_at) = stamp(pid.as_u32(), p.start_time());
+    let (start_raw, started_at, pgid) = stamp(pid.as_u32(), p.start_time());
     RawProcess {
         pid: pid.as_u32(),
         ppid: p.parent().map(Pid::as_u32),
@@ -68,7 +74,7 @@ fn basic(pid: &Pid, p: &Process) -> RawProcess {
         cwd_deleted: false,
         user: None,
         uid: None,
-        pgid: None,
+        pgid,
         sid: None,
         tty: None,
         env_markers: Vec::new(),
@@ -104,6 +110,33 @@ pub(crate) fn ppid(sys: Option<&mut System>, pid: u32) -> Option<u32> {
 }
 
 impl Procs for SysinfoProcs {
+    #[cfg(target_os = "macos")]
+    fn established(&mut self, pids: &[u32]) -> Option<std::collections::HashMap<u16, u32>> {
+        Some(crate::macos::established(pids))
+    }
+
+    /// `proc_pidinfo` may refuse another user's process, leaving its group unknown; the
+    /// kernel's group listing does not.
+    #[cfg(target_os = "macos")]
+    fn group_members(&mut self, pgid: u32) -> crate::listeners_probe::GroupMembers {
+        crate::macos::group_members(pgid).map_or(
+            crate::listeners_probe::GroupMembers::Unknown,
+            crate::listeners_probe::GroupMembers::Kernel,
+        )
+    }
+
+    #[cfg(target_os = "macos")]
+    fn read_one(&mut self, pid: u32) -> Option<RawProcess> {
+        let sys = self.sys.as_mut()?;
+        let id = Pid::from_u32(pid);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[id]),
+            true,
+            ProcessRefreshKind::nothing(),
+        );
+        sys.process(id).map(|p| basic(&id, p))
+    }
+
     fn list(&mut self) -> Vec<RawProcess> {
         let Some(sys) = self.sys.as_mut() else {
             return Vec::new();

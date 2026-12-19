@@ -97,6 +97,16 @@ pub fn rerun_tui(args: &[OsString], who: &Invoker<'_>) -> Result<i32, CliError> 
     replace_with_elevated(&exe, &rest)
 }
 
+/// Which directory an elevated run hands back: the one in use (flag or platform default), but
+/// never in a scripted run and never when not elevated.
+pub fn give_back_dir(
+    state_dir: Option<PathBuf>,
+    scripted: bool,
+    elevated: bool,
+) -> Option<PathBuf> {
+    state_dir.filter(|_| !scripted && elevated)
+}
+
 /// Files an elevated run left in the invoking user's state directory go back to the owner of
 /// that directory, so the user's own runs can still write them. Only devports' own files, only
 /// plain files with one link (never a link planted to reach another file).
@@ -331,6 +341,15 @@ mod tests {
         assert_eq!(e.exit, crate::error::PERMISSION);
         assert!(e.message.contains("cancelled"));
         assert_eq!(uac_result(Some(3)).unwrap(), 3);
+    }
+
+    #[test]
+    fn give_back_dir_covers_a_plain_sudo_run() {
+        let d = || Some(PathBuf::from("/home/me/.local/state/devports"));
+        assert_eq!(give_back_dir(d(), false, true), d());
+        assert_eq!(give_back_dir(d(), false, false), None);
+        assert_eq!(give_back_dir(d(), true, true), None);
+        assert_eq!(give_back_dir(None, false, true), None);
     }
 
     #[cfg(unix)]

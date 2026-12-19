@@ -113,16 +113,24 @@ fn revalidate(
     {
         return Err(UnitOutcome::StalePlan);
     }
-    // A group signal reaches every member now in the group: newcomers must be harmless.
+    // A group signal reaches every member now in the group: newcomers must be harmless, and
+    // the group must still be seen (a probe that cannot list its members reports no group).
     if let Some(g) = u.pgid
-        && ctx
-            .group(g)
-            .iter()
-            .any(|p| !ctx.mine(p) || ctx.hard_stop(p))
+        && (group_has_newcomer(ctx, g)
+            || !alive
+                .iter()
+                .any(|k| ctx.process(k).is_some_and(|p| p.pgid == Some(g))))
     {
         return Err(UnitOutcome::StalePlan);
     }
     Ok(alive)
+}
+
+/// Whether a group signal would now reach a process that is not ours to stop.
+fn group_has_newcomer(ctx: &Ctx<'_>, g: u32) -> bool {
+    ctx.group(g)
+        .iter()
+        .any(|p| !ctx.mine(p) || ctx.hard_stop(p))
 }
 
 /// Step 5: wait up to `wait_free` for the port to have no listener.
@@ -215,9 +223,10 @@ fn run_processes(
     };
     let send = |engine: &mut Engine,
                 on_event: &mut dyn FnMut(StopEvent),
+                group: Option<u32>,
                 sig: Signal,
                 targets: &[ProcKey]|
-     -> Result<(), UnitOutcome> {
+     -> Result<bool, UnitOutcome> {
         if let Some(g) = group {
             // The leader must be alive and in the group: the group leader if it is still
             // there, else any remaining member (the leader may have exited on TERM).
@@ -227,7 +236,7 @@ fn run_processes(
                 .find(|k| k.pid == g)
                 .or_else(|| targets.first().copied())
             else {
-                return Ok(());
+                return Ok(false);
             };
             on_event(StopEvent::Signalled {
                 unit: i,
@@ -235,11 +244,13 @@ fn run_processes(
                 signal: sig,
                 group: true,
             });
-            return checked(
+            checked(
                 engine.actuator.signal_group(g, &leader, sig),
                 "the process group",
-            );
+            )?;
+            return Ok(false);
         }
+        let mut skipped = 0;
         for k in targets {
             on_event(StopEvent::Signalled {
                 unit: i,
@@ -254,6 +265,7 @@ fn run_processes(
                             unit: i,
                             target: *k,
                         });
+                        skipped += 1;
                         Ok(())
                     }
                     r => r,
@@ -263,22 +275,36 @@ fn run_processes(
             };
             checked(r, &format!("pid {}", k.pid))?;
         }
-        Ok(())
+        Ok(skipped > 0 && skipped == targets.len())
     };
 
-    send(engine, on_event, first, &alive)?;
-    let wait = if opts.force { KILL_WAIT } else { opts.grace };
-    on_event(StopEvent::Waiting {
-        unit: i,
-        grace: wait,
-    });
-    let mut survivors = engine.actuator.wait_exit(&alive, wait);
+    let nothing_sent = send(engine, on_event, group, first, &alive)?;
+    // Nothing asked politely (Windows, no console to reach): waiting the grace would only delay.
+    let mut survivors = if nothing_sent {
+        alive.clone()
+    } else {
+        let wait = if opts.force { KILL_WAIT } else { opts.grace };
+        on_event(StopEvent::Waiting {
+            unit: i,
+            grace: wait,
+        });
+        engine.actuator.wait_exit(&alive, wait)
+    };
     if !survivors.is_empty() && !opts.force {
         on_event(StopEvent::Forcing {
             unit: i,
             survivors: survivors.clone(),
         });
-        send(engine, on_event, Signal::Kill, &survivors)?;
+        // The group may have gained members during the grace wait: judge it again, and on any
+        // doubt kill the planned survivors one by one.
+        let group = group.filter(|g| match engine.refresh(Depth::Fast) {
+            Ok((snap, _)) => {
+                let ctx = Ctx::new(&snap, &engine.config, engine.self_pid, engine.acting_for);
+                !group_has_newcomer(&ctx, *g)
+            }
+            Err(_) => false,
+        });
+        send(engine, on_event, group, Signal::Kill, &survivors)?;
         survivors = engine.actuator.wait_exit(&survivors, KILL_WAIT);
     }
     if !survivors.is_empty() {

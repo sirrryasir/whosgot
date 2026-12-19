@@ -363,8 +363,16 @@ pub fn build(plan: &StopPlan, cx: &Ctx<'_>) -> Built {
     let copy_cmd = plan
         .units
         .iter()
-        .find_map(|u| u.service.as_ref())
-        .map(|s| sanitize::text(&devports_core::stop::stop_command(s, cx.snap.host.uid)));
+        .find_map(|u| u.service.as_ref().map(|s| (s, u.holder)))
+        .map(|(s, holder)| {
+            // The holder's owner is the user the unit belongs to, also in an elevated TUI.
+            let uid = holder
+                .and_then(|k| cx.snap.processes.iter().find(|p| p.key == k))
+                .and_then(|p| p.uid.as_ref())
+                .and_then(|u| u.0.parse().ok())
+                .or(cx.snap.host.uid);
+            sanitize::text(&devports_core::stop::stop_command(s, uid))
+        });
     let keys = if all_refused {
         let mut k = Vec::new();
         if can_elevate {

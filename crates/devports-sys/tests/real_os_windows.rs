@@ -5,7 +5,7 @@
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Once;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use devports_core::error::ActionError;
@@ -13,24 +13,42 @@ use devports_core::model::{ProcKey, Protocol};
 use devports_core::probe::{Signal, Want};
 use devports_core::raw::RawSnapshot;
 
+/// Builds the testbed and asks cargo where it put it: the test binary's own directory is not
+/// the target directory under cargo's per-package build-dir layout.
 fn testbed_path() -> PathBuf {
-    static BUILD: Once = Once::new();
-    let mut p = std::env::current_exe().expect("exe");
-    p.pop();
-    if p.ends_with("deps") {
-        p.pop();
-    }
-    p.push("devports-testbed.exe");
-    BUILD.call_once(|| {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        // The testbed must come from the same profile as this test binary.
         let mut build = Command::new(cargo);
-        build.args(["build", "-q", "-p", "devports-testbed"]);
+        build.args([
+            "build",
+            "-q",
+            "-p",
+            "devports-testbed",
+            "--message-format=json",
+        ]);
         if !cfg!(debug_assertions) {
             build.arg("--release");
         }
-        assert!(build.status().expect("cargo build").success());
-    });
-    p
+        let out = build
+            .stderr(Stdio::inherit())
+            .output()
+            .expect("cargo build");
+        assert!(out.status.success());
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter(|l| {
+                l.contains("\"compiler-artifact\"") && l.contains("\"name\":\"devports-testbed\"")
+            })
+            .find_map(|l| {
+                let rest = l.split("\"executable\":\"").nth(1)?;
+                // JSON escapes: only backslashes (Windows paths) matter here.
+                Some(PathBuf::from(rest.split('"').next()?.replace("\\\\", "\\")))
+            })
+            .expect("cargo reports the testbed executable")
+    })
+    .clone()
 }
 
 /// A testbed child, killed on drop.

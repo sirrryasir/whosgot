@@ -21,6 +21,60 @@ pub(crate) struct NetTables {
     pub established: HashMap<u16, u32>,
 }
 
+/// Where a process group's members come from.
+#[derive(Debug, Clone, PartialEq)]
+// Only macOS reads a group from the kernel today.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum GroupMembers {
+    /// The process list's `pgid` fields are exact (Linux reads every process's group).
+    FromList,
+    /// The kernel's member list.
+    Kernel(Vec<u32>),
+    /// The kernel could not list them.
+    Unknown,
+}
+
+/// Makes the list's view of group `g` match the kernel's, so a stop plan sees every member a
+/// group signal would reach (spec 9.6 rule 3). A member the list lacks (forked after the list
+/// was taken) is read and added, if it is still in `g`. One that cannot be accounted for has
+/// often just exited or left the group, so the kernel is asked once more. If that fails too, or
+/// the kernel cannot list the group, the group is unknown: no process keeps it, and the plan
+/// falls back to the chain rule (fail closed). `list` stays sorted by pid.
+fn apply_group_members(list: &mut Vec<RawProcess>, g: u32, os: &mut impl Procs) {
+    let mut members = Vec::new();
+    for _ in 0..2 {
+        let listed = match os.group_members(g) {
+            GroupMembers::FromList => return,
+            GroupMembers::Kernel(m) => m,
+            GroupMembers::Unknown => break,
+        };
+        let late: Option<Vec<RawProcess>> = listed
+            .iter()
+            .filter(|pid| list.binary_search_by_key(*pid, |p| p.pid).is_err())
+            .map(|&pid| {
+                os.read_one(pid)
+                    .filter(|p| p.pid == pid && p.pgid == Some(g))
+            })
+            .collect();
+        if let Some(late) = late {
+            for p in late {
+                if let Err(at) = list.binary_search_by_key(&p.pid, |q| q.pid) {
+                    list.insert(at, p);
+                }
+            }
+            members = listed;
+            break;
+        }
+    }
+    for p in list.iter_mut() {
+        if members.contains(&p.pid) {
+            p.pgid = Some(g);
+        } else if p.pgid == Some(g) {
+            p.pgid = None;
+        }
+    }
+}
+
 /// What each OS supplies besides sockets.
 pub(crate) trait Procs: Send {
     /// Every process with pid, ppid, start, name. A process that vanishes is left out.
@@ -53,6 +107,20 @@ pub(crate) trait Procs: Send {
     }
     /// `None` where the OS has no kernel socket table to read.
     fn net(&mut self, _connections: bool) -> Option<NetTables> {
+        None
+    }
+    /// Established TCP connections by local port, where the OS counts them better than the
+    /// `listeners` crate (a set: one per process and address). `None` keeps the crate's count.
+    fn established(&mut self, _pids: &[u32]) -> Option<HashMap<u16, u32>> {
+        None
+    }
+    /// The members of process group `pgid`, where the list's `pgid` fields can miss some.
+    fn group_members(&mut self, _pgid: u32) -> GroupMembers {
+        GroupMembers::FromList
+    }
+    /// The basic fields (as `list` gives them) of one process, for a group member forked after
+    /// the list was taken. `None`: gone or unreadable.
+    fn read_one(&mut self, _pid: u32) -> Option<RawProcess> {
         None
     }
     /// Pairs of (pid, inode) for `sockets`, when the OS can map inodes to holders itself.
@@ -171,6 +239,31 @@ fn primary(holders: &[u32], by_pid: &HashMap<u32, &RawProcess>) -> Option<u32> {
     })
 }
 
+/// The socket holders and every process below them: a connection accepted on a listening
+/// socket stays with the holder or a child it hands the connection to. Init and kernel
+/// threads are not walked; their trees are the whole machine.
+fn holders_and_descendants(sockets: &[RawSocket], all: &[RawProcess]) -> Vec<u32> {
+    let mut out: BTreeSet<u32> = sockets
+        .iter()
+        .flat_map(|s| s.holders.iter().copied())
+        .collect();
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    for p in all {
+        if let Some(pp) = p.ppid.filter(|pp| *pp != p.pid) {
+            children.entry(pp).or_default().push(p.pid);
+        }
+    }
+    let mut stack: Vec<u32> = out.iter().copied().filter(|h| *h > 2).collect();
+    while let Some(pid) = stack.pop() {
+        for &c in children.get(&pid).into_iter().flatten() {
+            if out.insert(c) {
+                stack.push(c);
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
 /// How many levels above a known holder the related-holder scan looks for a co-holder.
 const RELATED_ANCESTORS: usize = 3;
 
@@ -259,6 +352,7 @@ impl<P: Procs> Probe for ListenersProbe<P> {
             .and_then(|n| Some((self.procs.locate_holders(&n.sockets, &pids)?, n)));
         let mut sockets: Vec<RawSocket>;
         let mut established: HashMap<u16, u32>;
+        let mut recount = false;
         if let Some((holders, net)) = native {
             sockets = merge_by_address(&net.sockets, &holders);
             established = net.established.clone();
@@ -289,6 +383,8 @@ impl<P: Procs> Probe for ListenersProbe<P> {
                 })
                 .collect();
             established = established_listeners;
+            // Without a kernel table the OS may count better; it reads the holders once known.
+            recount = want.connections && net.is_none();
             if let Some(net) = net {
                 let index: HashMap<(Protocol, SocketAddr), usize> = sockets
                     .iter()
@@ -319,6 +415,27 @@ impl<P: Procs> Probe for ListenersProbe<P> {
         }
 
         add_related_holders(&mut self.procs, &mut sockets, &processes);
+        // The holders' groups are read from the kernel now, before the slower connection scan,
+        // so a member forked since the list was taken is rare (and then read once).
+        let groups: HashSet<u32> = sockets
+            .iter()
+            .flat_map(|s| s.holders.iter())
+            .filter_map(|h| {
+                let i = processes.binary_search_by_key(h, |p| p.pid).ok()?;
+                processes[i].pgid
+            })
+            .filter(|g| *g > 1)
+            .collect();
+        for &g in &groups {
+            apply_group_members(&mut processes, g, &mut self.procs);
+        }
+        if recount
+            && let Some(e) = self
+                .procs
+                .established(&holders_and_descendants(&sockets, &processes))
+        {
+            established = e;
+        }
 
         // Tier B: holders, their ancestors and the explicitly requested keys.
         let idx: HashMap<u32, usize> = processes
@@ -356,11 +473,6 @@ impl<P: Procs> Probe for ListenersProbe<P> {
         let holders: HashSet<u32> = sockets
             .iter()
             .flat_map(|s| s.holders.iter().copied())
-            .collect();
-        let groups: HashSet<u32> = holders
-            .iter()
-            .filter_map(|h| processes[*idx.get(h)?].pgid)
-            .filter(|g| *g > 1)
             .collect();
         let mut children: HashMap<u32, Vec<usize>> = HashMap::new();
         for (i, p) in processes.iter().enumerate() {
@@ -570,6 +682,149 @@ mod tests {
         assert!(!fake.asked.contains(&50), "asked {:?}", fake.asked);
     }
 
+    /// Only the holders and their children are scanned for connections, not every process.
+    #[test]
+    fn connection_scan_reads_holders_and_descendants_only() {
+        let all = [
+            proc(1, 0, "init"),
+            proc(20, 1, "master"),
+            proc(21, 20, "worker"),
+            proc(22, 21, "helper"),
+            proc(30, 1, "bystander"),
+        ];
+        let sockets = [sock(vec![20]), sock(vec![1])];
+        assert_eq!(holders_and_descendants(&sockets, &all), vec![1, 20, 21, 22]);
+    }
+
+    fn grouped(pid: u32, pgid: Option<u32>) -> RawProcess {
+        RawProcess {
+            pgid,
+            ..proc(pid, 1, "p")
+        }
+    }
+
+    /// Answers each group listing in turn (the last one repeats) and reads of late members.
+    struct Groups {
+        listings: Vec<GroupMembers>,
+        late: Vec<(u32, RawProcess)>,
+        listed: usize,
+        asked: Vec<u32>,
+    }
+
+    impl Procs for Groups {
+        fn list(&mut self) -> Vec<RawProcess> {
+            Vec::new()
+        }
+        fn detail(&mut self, _: &mut RawProcess, _: &[String]) -> bool {
+            true
+        }
+        fn group_members(&mut self, pgid: u32) -> GroupMembers {
+            assert_eq!(pgid, 10);
+            let i = self.listed.min(self.listings.len() - 1);
+            self.listed += 1;
+            self.listings[i].clone()
+        }
+        fn read_one(&mut self, pid: u32) -> Option<RawProcess> {
+            self.asked.push(pid);
+            let (_, p) = self.late.iter().find(|(k, _)| *k == pid)?;
+            Some(p.clone())
+        }
+    }
+
+    /// Group 10 as the list sees it after `apply_group_members`, and what was asked of the OS.
+    fn applied(
+        listings: &[GroupMembers],
+        late: &[(u32, RawProcess)],
+    ) -> (Vec<(u32, Option<u32>)>, Groups) {
+        let mut ps = vec![
+            grouped(10, Some(10)),
+            grouped(11, None),
+            grouped(12, Some(10)),
+        ];
+        let mut os = Groups {
+            listings: listings.to_vec(),
+            late: late.to_vec(),
+            listed: 0,
+            asked: Vec::new(),
+        };
+        apply_group_members(&mut ps, 10, &mut os);
+        (ps.iter().map(|p| (p.pid, p.pgid)).collect(), os)
+    }
+
+    const UNKNOWN: [(u32, Option<u32>); 3] = [(10, None), (11, None), (12, None)];
+
+    /// The kernel's group listing makes the list's view exact: a member whose own group read
+    /// was refused joins the group; a member nobody can read, or a group the kernel cannot
+    /// list, leaves the group unknown so no group stop is planned.
+    #[test]
+    fn stop_group_members_come_from_the_kernel_or_the_group_is_unknown() {
+        use GroupMembers::{FromList, Kernel, Unknown};
+        let g = Some(10);
+
+        let (ps, _) = applied(&[FromList], &[]);
+        assert_eq!(ps, [(10, g), (11, None), (12, g)]);
+
+        let (ps, os) = applied(&[Kernel(vec![10, 11, 12])], &[]);
+        assert_eq!(ps, [(10, g), (11, g), (12, g)]);
+        assert_eq!(os.listed, 1);
+
+        // A member the list lacks and that cannot be read: asked once more, then unknown.
+        let (ps, os) = applied(&[Kernel(vec![10, 11, 99])], &[]);
+        assert_eq!(ps, UNKNOWN);
+        assert_eq!((os.listed, os.asked), (2, vec![99, 99]));
+
+        // A member forked after the list was taken is read and joins the group.
+        let (ps, os) = applied(&[Kernel(vec![10, 11, 12, 5])], &[(5, grouped(5, g))]);
+        assert_eq!(ps, [(5, g), (10, g), (11, g), (12, g)]);
+        assert_eq!((os.listed, os.asked), (1, vec![5]));
+
+        // A read that answers for another pid does not count.
+        let (ps, _) = applied(&[Kernel(vec![10, 99])], &[(99, grouped(98, g))]);
+        assert_eq!(ps, UNKNOWN);
+
+        let (ps, _) = applied(&[Unknown], &[]);
+        assert_eq!(ps, UNKNOWN);
+    }
+
+    /// A worker that left the group (setsid) after the kernel listed it is never labelled a
+    /// member: a stop could signal it on its own, though the group signal would not reach it.
+    #[test]
+    fn stop_group_never_takes_a_late_process_that_left_it() {
+        use GroupMembers::Kernel;
+        let g = Some(10);
+        for left in [Some(5), None] {
+            let late = [(5, grouped(5, left))];
+            let (ps, _) = applied(&[Kernel(vec![5, 10, 11, 12])], &late);
+            assert_eq!(ps, UNKNOWN);
+            // The second listing no longer has it: the group is known again, without it.
+            let (ps, _) = applied(
+                &[Kernel(vec![5, 10, 11, 12]), Kernel(vec![10, 11, 12])],
+                &late,
+            );
+            assert_eq!(ps, [(10, g), (11, g), (12, g)]);
+        }
+    }
+
+    /// The same for a worker the list still had in the group when it was taken.
+    #[test]
+    fn stop_group_never_keeps_a_listed_process_that_left_it() {
+        let (ps, _) = applied(&[GroupMembers::Kernel(vec![10, 11])], &[]);
+        assert_eq!(ps, [(10, Some(10)), (11, Some(10)), (12, None)]);
+    }
+
+    /// A short-lived child that exits between the listing and its read does not cost the group.
+    #[test]
+    fn stop_group_survives_a_child_that_exits_during_the_look() {
+        use GroupMembers::{Kernel, Unknown};
+        let g = Some(10);
+        let gone = Kernel(vec![10, 11, 12, 99]);
+        let (ps, os) = applied(&[gone.clone(), Kernel(vec![10, 11, 12])], &[]);
+        assert_eq!(ps, [(10, g), (11, g), (12, g)]);
+        assert_eq!(os.listed, 2);
+        let (ps, _) = applied(&[gone, Unknown], &[]);
+        assert_eq!(ps, UNKNOWN);
+    }
+
     /// Records which processes got the full read and which the light one.
     #[derive(Default)]
     struct Reads {
@@ -627,6 +882,7 @@ mod tests {
             elevated: false,
             uid: None,
             user: None,
+            arch: None,
         };
         let mut probe = ListenersProbe::new(reads, Vec::new(), host);
         let want = Want {

@@ -224,7 +224,11 @@ pub fn run(engine: Engine, stopper: Engine, opts: TuiOptions) -> anyhow::Result<
     let mut running = true;
     while running {
         if worker.is_finished() {
-            return Err(worker_failure(worker));
+            // A stop that is running ends its unit and is logged before the process exits.
+            drop(guard);
+            let err = worker_failure(worker);
+            stops.end(&req);
+            return Err(err);
         }
         // Nothing is drawn while the terminal is unfocused; the next focus catches up (4.11).
         if app.take_dirty() {

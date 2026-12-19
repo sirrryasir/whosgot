@@ -43,8 +43,22 @@ fn nginx_published_port_maps_to_container() {
         assert!(c.started_at.is_some());
         src.stop(&c.id.0, Duration::from_secs(3), false)
             .expect("stop");
-        let (after, _) = src.list(Duration::from_secs(5)).expect("list");
-        assert!(after.iter().all(|c| c.name != name));
+        // Inspect says exited at once, but the daemon's container list can still say running
+        // for a moment after the stop call returns: give the list a few seconds to agree.
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        let left = loop {
+            let (after, _) = src.list(Duration::from_secs(5)).expect("list");
+            let left: Vec<_> = after.into_iter().filter(|c| c.name == name).collect();
+            if left.is_empty() || std::time::Instant::now() >= end {
+                break left;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        let state = docker(&["inspect", "-f", "{{.State.Status}}", &name]);
+        assert!(
+            left.is_empty(),
+            "still listed after stop ({state}): {left:?}"
+        );
     });
     let _ = Command::new("docker").args(["rm", "-f", &name]).output();
     if let Err(e) = result {

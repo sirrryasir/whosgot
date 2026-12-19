@@ -116,9 +116,18 @@ fn tls_stream(tcp: TcpStream) -> std::io::Result<StreamOwned<ClientConnection, T
 
 /// `GET path` on the first address that answers, over TLS when `tls` is set.
 pub fn get(addrs: &[SocketAddr], path: &str, tls: bool) -> std::io::Result<Response> {
+    get_within(addrs, path, tls, TIMEOUT)
+}
+
+fn get_within(
+    addrs: &[SocketAddr],
+    path: &str,
+    tls: bool,
+    timeout: Duration,
+) -> std::io::Result<Response> {
     let mut last = std::io::Error::from(std::io::ErrorKind::NotFound);
     for addr in addrs {
-        match get_one(*addr, path, tls) {
+        match get_one(*addr, path, tls, timeout) {
             Ok(r) => return Ok(r),
             Err(e) => last = e,
         }
@@ -126,10 +135,15 @@ pub fn get(addrs: &[SocketAddr], path: &str, tls: bool) -> std::io::Result<Respo
     Err(last)
 }
 
-fn get_one(addr: SocketAddr, path: &str, tls: bool) -> std::io::Result<Response> {
-    let tcp = TcpStream::connect_timeout(&addr, TIMEOUT)?;
-    tcp.set_read_timeout(Some(TIMEOUT))?;
-    tcp.set_write_timeout(Some(TIMEOUT))?;
+fn get_one(
+    addr: SocketAddr,
+    path: &str,
+    tls: bool,
+    timeout: Duration,
+) -> std::io::Result<Response> {
+    let tcp = TcpStream::connect_timeout(&addr, timeout)?;
+    tcp.set_read_timeout(Some(timeout))?;
+    tcp.set_write_timeout(Some(timeout))?;
     if tls {
         exchange(tls_stream(tcp)?, addr, path)
     } else {
@@ -142,10 +156,13 @@ fn exchange(mut s: impl Read + Write, addr: SocketAddr, path: &str) -> std::io::
         IpAddr::V4(_) => format!("localhost:{}", addr.port()),
         IpAddr::V6(_) => format!("[::1]:{}", addr.port()),
     };
-    write!(
-        s,
+    // One write: `write!` on a bare socket sends each piece as its own segment, and a server
+    // that reads once (or closes early, which resets the connection on Windows) sees a fragment.
+    let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: devports\r\nAccept: */*\r\nConnection: close\r\n\r\n"
-    )?;
+    );
+    s.write_all(request.as_bytes())?;
+    s.flush()?;
     let mut buf = Vec::new();
     let mut chunk = [0u8; 4096];
     // Enough for the status line, the headers and a `<title>`; a slow body is not waited for.
@@ -266,11 +283,14 @@ mod tests {
         let addr = l.local_addr().unwrap();
         std::thread::spawn(move || {
             if let Ok((mut c, _)) = l.accept() {
+                // Slower than the 300 ms probe budget: a loaded runner must not fail this test.
+                std::thread::sleep(Duration::from_millis(400));
                 let mut b = [0u8; 512];
                 let _ = c.read(&mut b);
                 let _ = c.write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
             }
         });
-        assert_eq!(get(&[addr], "/x", false).unwrap().status, 404);
+        let r = get_within(&[addr], "/x", false, Duration::from_secs(10));
+        assert_eq!(r.unwrap().status, 404);
     }
 }

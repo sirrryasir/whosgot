@@ -131,6 +131,13 @@ fn schema_file_is_up_to_date() {
     );
 }
 
+#[test]
+fn schema_documents_the_unknown_result_and_vanished_cause() {
+    let j = schema::schema_json();
+    assert!(j.contains("`unknown`"), "result values");
+    assert!(j.contains("`vanished`"), "cause values");
+}
+
 fn v(args: &[&str]) -> Vec<String> {
     args.iter().map(|s| s.to_string()).collect()
 }
@@ -444,7 +451,10 @@ fn redaction_table() {
         (&["-Ddb.password=x"], &["-Ddb.password=***"]),
         // A following flag is not a value.
         (&["--token", "--port", "1"], &["--token", "--port", "1"]),
-        (&["--token", "-p", "1"], &["--token", "-p", "1"]),
+        (
+            &["node", "--token", "-p", "1"],
+            &["node", "--token", "-p", "1"],
+        ),
         // Word parts, not substrings.
         (&["--author", "jane"], &["--author", "jane"]),
         (&["--tokenizer", "bpe"], &["--tokenizer", "bpe"]),
@@ -582,7 +592,26 @@ fn host_arch_comes_from_the_probe_when_known() {
 }
 #[test]
 fn redacts_p_passwords_but_not_ports_or_paths() {
-    let cases: [(&[&str], &[&str]); 11] = [
+    let cases: [(&[&str], &[&str]); 17] = [
+        // A bare number is a port only for a tool that takes one.
+        (&["rails", "s", "-p", "3000"], &["rails", "s", "-p", "3000"]),
+        (
+            &["/usr/bin/uvicorn", "app:app", "-p", "8000"],
+            &["/usr/bin/uvicorn", "app:app", "-p", "8000"],
+        ),
+        (
+            &["bundle", "exec", "puma", "-p", "9292"],
+            &["bundle", "exec", "puma", "-p", "9292"],
+        ),
+        (
+            &["sshpass", "-p", "482913", "ssh", "host"],
+            &["sshpass", "-p", "***", "ssh", "host"],
+        ),
+        (&["ssh", "-p", "22", "host"], &["ssh", "-p", "22", "host"]),
+        (
+            &["python3.12", "-m", "http.server", "-p", "8000"],
+            &["python3.12", "-m", "http.server", "-p", "8000"],
+        ),
         (
             &["sshpass", "-p", "hunter2", "ssh"],
             &["sshpass", "-p", "***", "ssh"],

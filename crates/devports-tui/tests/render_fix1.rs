@@ -15,7 +15,12 @@ fn flat() -> H {
 fn elevate_question() {
     let mut h = flat();
     h.key('e');
-    assert_snapshot!(h.text());
+    // Windows asks to restart as administrator, Unix with sudo.
+    let mut s = insta::Settings::clone_current();
+    if cfg!(windows) {
+        s.set_snapshot_suffix("windows");
+    }
+    s.bind(|| assert_snapshot!(h.text()));
 }
 
 #[test]

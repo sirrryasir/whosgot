@@ -621,7 +621,15 @@ impl Config {
         let misspelt = |section: &str, max: usize| {
             unknown.iter().any(|k| {
                 let top = k.split('.').next().unwrap_or(k);
-                top == section || (!SECTIONS.contains(&top) && edit_distance(top, section) <= max)
+                // A near miss counts only when `section` is its nearest known name: `projects`
+                // is a typo of `project`, not of `protect`. A tie stays fail closed.
+                let d = edit_distance(top, section);
+                top == section
+                    || (!SECTIONS.contains(&top)
+                        && d <= max
+                        && SECTIONS
+                            .iter()
+                            .all(|s| *s == section || edit_distance(top, s) >= d))
             })
         };
         let mut protect_bad = bad_sections.iter().any(|k| k == "protect") || misspelt("protect", 2);

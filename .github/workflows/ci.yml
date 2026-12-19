@@ -4,12 +4,21 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Manual runs can pick one job, so a fix for one OS does not rerun every OS:
+  #   gh workflow run CI -f only=macos-15   (a test OS, or lint, docker, msrv, deny, freebsd, wsl)
+  # To rerun only the failed jobs of a run: gh run rerun <run-id> --failed
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Run only this job: a test OS from the matrix, or lint, docker, msrv, deny, freebsd, wsl. Empty runs everything."
+        required: false
+        default: ""
 
 env:
   CARGO_TERM_COLOR: always
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 permissions:
@@ -18,6 +27,7 @@ permissions:
 jobs:
   lint:
     name: Lint
+    if: ${{ !inputs.only || inputs.only == 'lint' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,19 +47,19 @@ jobs:
   # rustls/ring, which needs the target's C toolchain, so this is the cross-OS compile check.
   test:
     name: Test (${{ matrix.os }})
+    if: ${{ !inputs.only || !contains(fromJSON('["lint","docker","msrv","deny","freebsd","wsl"]'), inputs.only) }}
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental }}
+    # A hung test must not hold a runner for hours.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, experimental: false }
-          - { os: macos-latest, experimental: false }
-          - { os: windows-latest, experimental: false }
-          # Spec 11.4 lists these too. They are not required to pass while they are new here.
-          - { os: ubuntu-24.04-arm, experimental: true }
-          - { os: macos-15-intel, experimental: true }
-          - { os: windows-11-arm, experimental: true }
+        # The full list is the second JSON array. ubuntu-24.04, macos-15 and windows-latest must
+        # pass; spec 11.4 lists the other three too, but they are not required while they are new here.
+        # macos-15, not macos-latest: the latest label waited for hours without a runner here.
+        # With `only` set to an OS, the matrix is just that OS.
+        include: ${{ fromJSON(inputs.only && format('[{{"os":"{0}","experimental":false}}]', inputs.only) || '[{"os":"ubuntu-24.04","experimental":false},{"os":"macos-15","experimental":false},{"os":"windows-latest","experimental":false},{"os":"ubuntu-24.04-arm","experimental":true},{"os":"macos-15-intel","experimental":true},{"os":"windows-11-arm","experimental":true}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -60,13 +70,14 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Build and test the workspace
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
       # Spawns real listeners and stops real processes the tests start (Linux, macOS, Windows).
       - name: Real-OS tests
-        run: cargo test -p devports-sys --features real-os
+        run: cargo test -p devports-sys --features real-os --no-fail-fast
 
   docker:
     name: Docker integration
+    if: ${{ !inputs.only || inputs.only == 'docker' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +88,7 @@ jobs:
 
   msrv:
     name: MSRV
+    if: ${{ !inputs.only || inputs.only == 'msrv' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +107,7 @@ jobs:
   # Advisories, licences, banned crates and sources (deny.toml).
   deny:
     name: cargo-deny
+    if: ${{ !inputs.only || inputs.only == 'deny' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,13 +118,17 @@ jobs:
   # FreeBSD is a nice-to-have (spec section 1): the probe goes through sysinfo, stop is refused.
   freebsd:
     name: FreeBSD
+    if: ${{ !inputs.only || inputs.only == 'freebsd' }}
     runs-on: ubuntu-latest
     continue-on-error: true
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
+          # The target directory does not fit on the runner's disk, and nothing needs it back.
+          copyback: false
           prepare: pkg install -y rust
           run: |
             cargo build --workspace
@@ -121,8 +138,10 @@ jobs:
   # Hosted Windows runners do not always offer WSL2, so this job may not pass yet.
   wsl:
     name: WSL2
+    if: ${{ !inputs.only || inputs.only == 'wsl' }}
     runs-on: windows-latest
     continue-on-error: true
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: Vampire/setup-wsl@v5
@@ -148,7 +167,16 @@ jobs:
         shell: pwsh
         run: |
           cargo build -p devports
-          wsl.exe -d Ubuntu-24.04 -- sh -c 'nohup python3 -m http.server 18765 >/dev/null 2>&1 &'
-          Start-Sleep -Seconds 3
+          # The server stays in the foreground of a wsl.exe that lives for the whole step: a
+          # background job started from a wsl.exe that exits may be ended with its session.
+          Start-Process wsl.exe -ArgumentList '-d', 'Ubuntu-24.04', '--', 'python3', '-m', 'http.server', '18765'
+          # wslrelay forwards the WSL2 listener to Windows localhost once WSL notices it.
+          $up = $false
+          for ($i = 0; $i -lt 30 -and -not $up; $i++) {
+            Start-Sleep -Seconds 1
+            try { [Net.Sockets.TcpClient]::new('127.0.0.1', 18765).Close(); $up = $true } catch {}
+          }
+          netstat -ano | Select-String ':18765 '
+          if (-not $up) { Write-Error 'The WSL2 listener never reached Windows localhost.'; exit 1 }
           ./target/debug/devports.exe who 18765 --json
           if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -317,7 +317,8 @@ impl Reader {
             cwd_deleted: false,
             user: None,
             uid: None,
-            pgid: Some(st.pgrp),
+            // 0: the group lives in an ancestor pid namespace (WSL2 init chain), so no group.
+            pgid: Some(st.pgrp).filter(|g| *g > 0),
             sid: Some(st.session),
             tty: tty_name(st.tty_nr),
             env_markers: Vec::new(),

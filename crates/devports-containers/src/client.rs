@@ -306,10 +306,11 @@ mod tests {
 
     #[test]
     fn started_at_applies_offset() {
-        // 12:11:12+02:00 is 10:11:12Z; nanosecond fraction is not byte-sliced.
+        // 12:11:12+02:00 is 10:11:12Z; nanosecond fraction is not byte-sliced. The fraction is
+        // a whole number of 100 ns, the finest SystemTime step on Windows.
         assert_eq!(
-            unix("2026-12-08T12:11:12.123456789123+02:00"),
-            Some(Duration::new(1_796_724_672, 123_456_789))
+            unix("2026-12-08T12:11:12.123456700123+02:00"),
+            Some(Duration::new(1_796_724_672, 123_456_700))
         );
         assert_eq!(
             unix("2026-12-08T05:41:12-04:30"),

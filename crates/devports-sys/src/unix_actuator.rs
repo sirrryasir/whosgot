@@ -7,7 +7,7 @@ use devports_core::error::ActionError;
 use devports_core::model::{ProcKey, Protocol};
 use devports_core::probe::{Actuator, ContainerRef, Signal};
 use rustix::io::Errno;
-use rustix::process::{Pid, Signal as Sig, getpgid, kill_process, kill_process_group};
+use rustix::process::{Pid, Signal as Sig, kill_process, kill_process_group};
 
 /// What an OS must tell the actuator.
 pub(crate) trait Identity: Send {
@@ -16,8 +16,9 @@ pub(crate) trait Identity: Send {
     fn ppid(&self, pid: u32) -> Option<u32>;
     /// Process group of a live process.
     fn pgid(&self, pid: u32) -> Option<u32> {
-        let p = Pid::from_raw(i32::try_from(pid).ok()?)?;
-        Some(getpgid(Some(p)).ok()?.as_raw_nonzero().get().unsigned_abs())
+        let p = libc::pid_t::try_from(pid).ok().filter(|p| *p > 0)?;
+        // SAFETY: getpgid takes a plain pid and touches no memory.
+        visible_group(unsafe { libc::getpgid(p) })
     }
     /// Signal through a handle that cannot hit a reused pid, after verifying `expect`.
     /// `None` when the OS has no such call; the caller then re-checks and uses `kill`.
@@ -39,6 +40,12 @@ pub(crate) trait Identity: Send {
     fn pin(&self, _pid: u32) -> Result<Option<rustix::fd::OwnedFd>, ActionError> {
         Ok(None)
     }
+}
+
+/// `getpgid` answers 0 for a group that lives in an ancestor pid namespace (WSL2 init,
+/// containers): no group of this namespace, so nothing to compare or signal. -1 is an error.
+fn visible_group(raw: libc::pid_t) -> Option<u32> {
+    u32::try_from(raw).ok().filter(|g| *g > 0)
 }
 
 pub(crate) struct UnixActuator<I: Identity> {
@@ -226,6 +233,94 @@ mod tests {
             }
             let mut g = self.groups.lock().unwrap_or_else(|e| e.into_inner());
             if g.is_empty() { None } else { g.remove(0) }
+        }
+    }
+
+    /// Knows one child by start stamp 7 and leaves the group to the default `Identity::pgid`
+    /// (the real getpgid), as the Linux and macOS identities do.
+    struct RealGroups {
+        child: u32,
+    }
+
+    impl Identity for RealGroups {
+        fn start_raw(&self, pid: u32) -> Option<u64> {
+            (pid == self.child).then_some(7)
+        }
+        fn ppid(&self, _: u32) -> Option<u32> {
+            None
+        }
+    }
+
+    /// Through the seam with the real group lookup: a wrong group is refused, devports' own
+    /// group is refused, and the child's own group is signalled.
+    #[test]
+    #[cfg_attr(not(feature = "real-os"), ignore)]
+    fn stop_group_uses_the_real_group_at_the_seam() {
+        use std::os::unix::process::{CommandExt, ExitStatusExt};
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap_or_else(|e| panic!("spawn sleep: {e}"));
+        let leader = ProcKey {
+            pid: child.id(),
+            start_raw: 7,
+        };
+        let mut a = UnixActuator::new(RealGroups { child: child.id() });
+        let wrong = a.signal_group(NO_SUCH_GROUP, &leader, Signal::Term);
+        // SAFETY: getpgid(0) asks for this process's own group and touches no memory.
+        let own = u32::try_from(unsafe { libc::getpgid(0) }).unwrap_or(0);
+        let mine = a.signal_group(own, &leader, Signal::Term);
+        let right = a.signal_group(child.id(), &leader, Signal::Term);
+        if right.is_err() {
+            // Do not wait out the sleep before the assertion below reports the failure.
+            let _ = child.kill();
+        }
+        let status = child.wait().unwrap_or_else(|e| panic!("wait: {e}"));
+        assert_eq!(wrong, Err(ActionError::IdentityChanged));
+        assert!(matches!(mine, Err(ActionError::Refused(_))), "{mine:?}");
+        assert_eq!(right, Ok(()));
+        assert_eq!(status.signal(), Some(libc::SIGTERM));
+    }
+
+    /// A leader whose `getpgid` answers a fixed raw value, read through `visible_group` as the
+    /// default `Identity::pgid` does.
+    struct RawGroup {
+        leader: u32,
+        raw: libc::pid_t,
+    }
+
+    impl Identity for RawGroup {
+        fn start_raw(&self, pid: u32) -> Option<u64> {
+            (pid == self.leader).then_some(7)
+        }
+        fn ppid(&self, _: u32) -> Option<u32> {
+            None
+        }
+        fn pgid(&self, _: u32) -> Option<u32> {
+            visible_group(self.raw)
+        }
+    }
+
+    /// getpgid answering 0 (a group in an ancestor pid namespace, as in WSL2) or -1 (an
+    /// error) is no group: the leader is never found in the group, so nothing is signalled.
+    #[test]
+    fn stop_group_with_an_invisible_or_unreadable_group_signals_nothing() {
+        for raw in [0, -1] {
+            assert_eq!(visible_group(raw), None);
+            let leader = ProcKey {
+                pid: NO_SUCH_GROUP,
+                start_raw: 7,
+            };
+            let mut a = UnixActuator::new(RawGroup {
+                leader: leader.pid,
+                raw,
+            });
+            assert_eq!(
+                a.signal_group(NO_SUCH_GROUP, &leader, Signal::Term),
+                Err(ActionError::IdentityChanged),
+                "getpgid {raw}"
+            );
         }
     }
 
