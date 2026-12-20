@@ -11,7 +11,7 @@ use crate::cli::ConfigCmd;
 use crate::error::{CliError, UNEXPECTED, USAGE};
 use crate::output::json;
 
-/// Every default, uncommented. `show` merges the user's file over it; `init` comments it out.
+/// Every default that does something in this version, uncommented. `show` merges the user's file over it; `init` comments it out.
 const DEFAULTS: &str = include_str!("default_config.toml");
 
 fn path_in_use(ctx: &Ctx) -> Option<PathBuf> {

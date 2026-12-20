@@ -220,7 +220,12 @@ impl Engine {
             actuator,
             config,
             clock,
-            self_pid: std::process::id(),
+            // A browser (site/demo) has no process ids, and asking for one panics.
+            self_pid: if cfg!(target_family = "wasm") {
+                0
+            } else {
+                std::process::id()
+            },
             acting_for: None,
             caches: Caches::default(),
             ledger: Ledger::default(),

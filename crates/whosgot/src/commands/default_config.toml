@@ -2,9 +2,7 @@
 refresh = "2s"
 default_view = "flat"
 show_hidden = false
-show_udp = "project"
 redact = true
-confirm = true
 
 [stale]
 idle_after = "30m"
@@ -16,7 +14,6 @@ never_stale = []
 grace = "5s"
 container_grace = "10s"
 signal = "TERM"
-tree = "auto"
 wait_free = "2s"
 many_threshold = 10
 
@@ -42,8 +39,4 @@ endpoints = []
 [mcp]
 allow_stop = "mine"
 read_only = false
-max_stops_per_minute = 10
 sample_interval = "30s"
-
-[log]
-level = "warn"

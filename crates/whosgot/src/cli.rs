@@ -353,7 +353,7 @@ pub struct WaitArgs {
     /// Required status for --http: 200 or 2xx; default under 500
     #[arg(long, value_name = "code-or-class")]
     pub status: Option<String>,
-    /// Use HTTPS for the check (not built in yet)
+    /// Use HTTPS for the check; the certificate is not verified
     #[arg(long)]
     pub https: bool,
     /// Address to check; default tries 127.0.0.1 then ::1

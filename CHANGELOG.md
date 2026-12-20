@@ -2,6 +2,19 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- Commands end quietly when the reader closes the pipe, as in `whosgot ls --all | head`. They crashed with an error message.
+- `whosgot version` shows the commit for installs from crates.io and Nix. It said `unknown`.
+- `whosgot config init` and `whosgot config show` leave out five settings that have no effect yet: `general.confirm`, `general.show_udp`, `stop.tree`, `mcp.max_stops_per_minute` and `log.level`.
+- The help for `whosgot wait --https` no longer says the option is missing.
+
+### Added
+
+- Documentation in `docs/`.
+
 ## 0.1.0 - 2026-12-20
 
 The first version.

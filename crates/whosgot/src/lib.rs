@@ -22,6 +22,7 @@ use error::CliError;
 
 /// Parses the process arguments, runs the command and returns the exit code (spec 5.2).
 pub fn run() -> i32 {
+    quiet_on_closed_pipe();
     let args = bare_port_is_who(std::env::args_os().collect());
     let json = args.iter().any(|a| a == "--json");
     let cli = match Cli::try_parse_from(&args) {
@@ -50,6 +51,25 @@ pub fn run() -> i32 {
         Ok(code) => code,
         Err(e) => report(&e, json),
     }
+}
+
+/// `whosgot ls | head` closes our stdout early, and `println!` then panics. End quietly instead.
+/// SIGPIPE keeps its Rust default (ignored): it could otherwise end whosgot in the middle of a stop.
+fn quiet_on_closed_pipe() {
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let closed = info.payload().downcast_ref::<String>().is_some_and(|m| {
+            m.starts_with("failed printing to stdout")
+                // EPIPE; ERROR_BROKEN_PIPE and ERROR_NO_DATA on Windows.
+                && ["(os error 32)", "(os error 109)", "(os error 232)"]
+                    .iter()
+                    .any(|e| m.ends_with(e))
+        });
+        if closed {
+            std::process::exit(0);
+        }
+        prev(info);
+    }));
 }
 
 /// `whosgot 3000` is `whosgot who 3000`: when the first word that is not a global flag is a

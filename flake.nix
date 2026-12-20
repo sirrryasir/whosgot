@@ -17,6 +17,7 @@
           src = self;
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "--package" "whosgot" ];
+          env.WHOSGOT_COMMIT = self.rev or self.dirtyRev or "unknown";
           # The gate runs in CI. Tests that touch the real process table do not fit the Nix sandbox.
           doCheck = false;
           meta = {

@@ -312,6 +312,9 @@ mod tests {
             Config::default(),
             Arc::new(FakeClock::new(at)),
         )
+        .with_paths(
+            std::env::temp_dir().join(format!("whosgot-worker-test-{}", std::process::id())),
+        )
     }
 
     /// Each observation waits until `open` sends or is dropped: holds a stop mid-unit.

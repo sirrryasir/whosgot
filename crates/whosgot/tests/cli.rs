@@ -1684,3 +1684,19 @@ fn state_dir_flag_moves_the_actions_log_and_leases() {
     assert_eq!(o.code, 0, "{}", o.stderr);
     assert!(other.join("leases.json").exists());
 }
+
+#[test]
+fn a_closed_pipe_ends_quietly() {
+    // The reading end is gone before the child has started printing.
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("whosgot"))
+        .arg("schema")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let o = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&o.stderr);
+    assert!(stderr.is_empty(), "{stderr}");
+    assert!(o.status.success(), "{:?}", o.status);
+}

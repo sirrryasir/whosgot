@@ -147,6 +147,16 @@ mod imp {
     pub fn suspend() {}
 }
 
+/// The browser demo of the docs site (site/demo): no signals and no job control.
+#[cfg(not(any(unix, windows)))]
+mod imp {
+    use super::{Event, Sender};
+
+    pub fn watch(_: Sender<Event>) {}
+
+    pub fn suspend() {}
+}
+
 pub use imp::{suspend, watch};
 
 #[cfg(test)]
