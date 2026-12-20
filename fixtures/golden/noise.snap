@@ -8,7 +8,7 @@ expression: doc(name)
   "generated_at": "[taken_at]",
   "tool": {
     "name": "whosgot",
-    "version": "0.1.0"
+    "version": "0.1.1"
   },
   "host": {
     "os": "linux",

@@ -2,24 +2,27 @@
 import { Icon } from '@astrojs/starlight/components';
 import '../styles/tokens.css';
 import Demo from '../components/Demo.astro';
+import Maker from '../components/Maker.astro';
 import Owl from '../components/Owl.astro';
+import Search from '../components/Search.astro';
 import Tabs from '../components/Tabs.astro';
 import ThemeToggle from '../components/ThemeToggle.astro';
+import Wire from '../components/Wire.astro';
 import logoBlack from '../../../assets/logo/whosgot-black.svg?raw';
 import ls from '../output/ls.txt?raw';
 import plan from '../output/plan.txt?raw';
 import who from '../output/who.txt?raw';
 
 const repo = 'https://github.com/sirrryasir/whosgot';
-const latest = `${repo}/releases/latest/download`;
+const here = 'https://whosgot.yaasir.dev';
 const title = "whosgot: who's got your port?";
 const description = 'See which program has your port, which project it belongs to and what started it. Then stop it safely. For Linux, macOS and Windows.';
-const logo = logoBlack.replaceAll('#0A0A0A', 'currentColor').replace('<svg ', '<svg aria-hidden="true" ');
+const wordmark = logoBlack.match(/<g.*<\/g>/s)[0].replaceAll('#0A0A0A', 'currentColor');
 
 const install = [
-  { name: 'Linux and macOS', os: 'linux', code: `curl --proto '=https' --tlsv1.2 -LsSf ${latest}/whosgot-installer.sh | sh` },
-  { name: 'Windows', os: 'windows', code: `powershell -ExecutionPolicy Bypass -c "irm ${latest}/whosgot-installer.ps1 | iex"` },
-  { name: 'Homebrew', os: 'mac', code: 'brew install sirrryasir/tap/whosgot' },
+  { name: 'macOS and Linux', os: 'unix', code: `curl -fsSL ${here}/install.sh | sh` },
+  { name: 'Windows', os: 'windows', code: `powershell -ep bypass -c "irm ${here}/install.ps1 | iex"` },
+  { name: 'Homebrew', code: 'brew install sirrryasir/tap/whosgot' },
   { name: 'Arch', code: 'yay -S whosgot-bin' },
   { name: 'Cargo', code: 'cargo install whosgot --locked' },
   { name: 'Nix', code: 'nix run github:sirrryasir/whosgot' },
@@ -74,26 +77,35 @@ const tools = [
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="wrap bar">
-      <a class="brand" href="/" aria-label="whosgot, home page" set:html={logo} />
+    <header><div class="wrap bar">
+      <a class="brand" href="/" aria-label="whosgot, home page">
+        <Owl />
+        <svg class="word" viewBox="284 16 726 218" aria-hidden="true" set:html={wordmark} />
+      </a>
       <nav aria-label="Main">
         <a href="/docs/">Docs</a>
         <a class="wide" href="/docs/commands/">Commands</a>
         <a class="wide" href="/docs/agents/">Coding agents</a>
+        <Search />
         <a class="icon" href={repo} aria-label="whosgot on GitHub"><Icon name="github" size="20px" /></a>
         <ThemeToggle />
       </nav>
-    </header>
+    </div></header>
 
     <main id="main">
-      <section class="wrap hero">
-        <div class="pitch">
-          <h1 id="who">Who's got port 3000?</h1>
-          <p class="lead">See the program, its project and what started it. Then stop it safely.</p>
+      <section class="hero">
+        <div class="wrap pitch">
+          <h1 id="who">Who's got port <span class="number">3000</span>?</h1>
+          <p class="lead" id="answer" aria-live="polite">See the program, its project and what started it. Then stop it safely.</p>
           <div id="install"><Tabs label="How to install" items={install} prompt /></div>
         </div>
-        <div class="perch"><Owl /></div>
-        <div class="stage"><Demo /></div>
+        <Wire />
+      </section>
+
+      <section class="wrap stage" id="try">
+        <h2>Try it before you install it</h2>
+        <p class="body">This is whosgot itself, running in your browser on a sample computer. It cannot touch your own ports.</p>
+        <Demo />
       </section>
 
       <section class="wrap">
@@ -166,6 +178,7 @@ const tools = [
         <a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
         <a href={`${repo}/issues`}>Report a problem</a>
       </nav>
+      <p><Maker /></p>
       <div class="peek"><Owl /></div>
     </footer>
 
@@ -173,7 +186,7 @@ const tools = [
       import '../scripts/owl.js';
 
       const agent = navigator.userAgent;
-      const os = /Windows/.test(agent) ? 'windows' : /Mac OS X/.test(agent) ? 'mac' : 'linux';
+      const os = /Windows/.test(agent) ? 'windows' : 'unix';
       document.querySelector(`#install [data-os="${os}"]`)?.click();
     </script>
 
@@ -204,39 +217,54 @@ const tools = [
       :root[data-theme='light'] .for-dark { display: none; }
 
       *, *::before, *::after { box-sizing: border-box; }
-      html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
-      body { margin: 0; background: var(--bg); color: var(--fg); font: 400 17px/1.6 var(--text); }
+      html { scroll-behavior: smooth; scroll-padding-top: 90px; -webkit-text-size-adjust: 100%; }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 var(--text); }
       ::selection { background: var(--fg); color: var(--bg); }
       :focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
       a { color: inherit; text-underline-offset: 4px; text-decoration-color: var(--soft); }
       a:hover { text-decoration-color: var(--fg); }
       img { display: block; max-width: 100%; height: auto; }
       h1, h2 { margin: 0; font-family: var(--head); font-weight: 700; text-wrap: balance; }
-      h1 { font-size: clamp(2.5rem, 6.2vw, 5rem); line-height: 1.02; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
-      h2 { font-size: clamp(1.9rem, 3.6vw, 2.9rem); line-height: 1.1; letter-spacing: -0.025em; max-width: 22ch; }
+      h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+      h2 { font-size: clamp(1.4rem, 2.2vw, 1.75rem); line-height: 1.15; letter-spacing: -0.025em; max-width: 22ch; }
       code { font-family: var(--mono); font-size: 0.88em; }
-      .wrap { width: min(1240px, 100% - 48px); margin-inline: auto; }
+      .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
       .skip { position: absolute; left: -999px; }
       .skip:focus { left: 16px; top: 12px; z-index: 1; padding: 8px 14px; background: var(--fg); color: var(--bg); }
 
-      .bar { display: flex; align-items: center; justify-content: space-between; height: 68px; }
-      .brand svg { display: block; width: auto; height: 30px; }
-      .bar nav { display: flex; align-items: center; gap: 28px; font-size: 16px; }
+      header { position: sticky; top: 0; z-index: 1; background: var(--bg); }
+      .bar { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+      .brand { display: flex; align-items: center; gap: 4px; }
+      .brand svg { width: auto; height: 23px; }
+      .word { display: block; overflow: visible; }
+      .bar nav { display: flex; align-items: center; gap: 28px; font-size: 14px; }
       .bar nav a { text-decoration: none; color: var(--soft); }
       .bar nav a:hover, .bar .icon:hover { color: var(--fg); }
       .bar .icon:hover { background: var(--raise); }
       .icon { display: grid; place-items: center; width: 40px; height: 40px; margin-inline: -10px; padding: 0; border: 0; border-radius: var(--r-small); background: none; color: var(--soft); cursor: pointer; }
 
-      section { padding-block: 72px; }
-      .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 48px; padding-top: 44px; }
-      .pitch { padding-bottom: 40px; min-width: 0; }
-      .lead { margin: 18px 0 26px; font-size: 20px; color: var(--soft); }
-      .pitch .tabs { max-width: 680px; }
-      /* The owl sits behind the edge of the terminal. */
-      .perch { align-self: end; width: clamp(200px, 23vw, 300px); margin: 0 36px -34px 0; }
-      .stage { grid-column: 1 / -1; position: relative; min-width: 0; }
+      section { padding-block: 112px; }
+      /* The first screen is the question and how to get it. The terminal has its own. */
+      .hero {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 72px;
+        min-height: min(860px, 100svh - 64px);
+        padding-block: clamp(40px, 9svh, 104px) 72px;
+      }
+      .pitch { text-align: center; }
+      .number { display: inline-block; }
+      .lead { min-height: 1.6em; margin: 14px 0 32px; font-size: 16px; color: var(--soft); }
+      /* Names and command without the outer box: one thing to read, one thing to copy. */
+      .hero .tabs { max-width: 690px; margin-inline: auto; border: 0; border-radius: 0; background: none; text-align: left; }
+      .hero .names { justify-content: center; border: 0; padding: 0 0 10px; }
+      .hero .thumb { background: var(--raise); }
+      .hero .stack { border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); }
+      .stage h2, .stage .body { margin-inline: auto; text-align: center; }
+      .stage .body { margin-bottom: 64px; }
 
-      .body { max-width: 62ch; margin: 16px 0 32px; color: var(--soft); }
+      .body { max-width: 62ch; margin: 20px 0 40px; color: var(--soft); }
       .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
       .split .body { margin-bottom: 20px; }
       .split ul { margin: 0 0 26px; padding-left: 1.1em; }
@@ -245,35 +273,46 @@ const tools = [
       .shot img { border: 1px solid var(--line); border-radius: var(--r); }
 
       .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; margin: 36px 0 0; }
-      .tools dt { font: 400 15px var(--mono); }
-      .tools dd { margin: 4px 0 0; color: var(--soft); font-size: 16px; }
+      .tools dt { font: 400 13px var(--mono); }
+      .tools dd { margin: 4px 0 0; color: var(--soft); font-size: 14px; }
 
       .facts { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 40px 64px; }
       .facts dl { display: grid; gap: 28px; margin: 6px 0 0; }
-      .facts dt { font: 700 21px/1.3 var(--head); }
+      .facts dt { font: 700 16px/1.3 var(--head); }
       .facts dd { max-width: 60ch; margin: 4px 0 0; color: var(--soft); }
       .facts dd a { color: var(--fg); }
 
-      footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 48px; margin-top: 48px; overflow: hidden; }
-      footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; padding-bottom: 40px; font-size: 16px; }
+      footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 48px; margin-top: 64px; overflow: clip; }
+      footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 14px; }
+      footer > * { padding-bottom: 40px; }
+      footer p { margin: 0 0 0 auto; color: var(--soft); font-size: 14px; white-space: nowrap; }
       footer nav a { color: var(--soft); text-decoration: none; }
       footer nav a:hover { color: var(--fg); }
-      .peek { flex: none; width: 200px; margin-bottom: -48px; }
+      .peek { flex: none; width: 160px; margin-bottom: -38px; padding: 0; }
 
       @media (max-width: 860px) {
         .wrap { width: calc(100% - 32px); }
-        section { padding-block: 52px; }
+        section { padding-block: 72px; }
         .wide { display: none; }
+        .bar { height: 64px; }
         .bar nav { gap: 22px; }
-        .hero { display: block; padding-top: 24px; }
-        .pitch { padding-bottom: 0; }
-        .lead { font-size: 18px; }
-        .perch { width: 132px; margin: 18px 12px -16px auto; }
+        .hero { gap: 64px; min-height: min(720px, 100svh - 64px); padding-block: 48px 56px; }
+        .lead { min-height: 4.8em; margin: 14px 0 20px; font-size: 16px; }
+        .stage .body { margin-bottom: 40px; }
         .split, .facts { grid-template-columns: minmax(0, 1fr); gap: 32px; }
         .tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 24px; }
         .peek { width: 120px; margin-bottom: -28px; }
-        footer nav { flex-direction: column; }
+        footer { flex-wrap: wrap; gap: 0 24px; }
+        footer nav { flex-direction: column; padding-bottom: 28px; width: 100%; }
+        footer p { margin: 0 auto 0 0; }
       }
+      @media (max-width: 350px) { .bar nav { gap: 16px; } }
+      @media (prefers-reduced-motion: no-preference) {
+        @supports (animation-timeline: view()) {
+          .peek { animation: peek linear both; animation-timeline: view(); animation-range: entry 0% entry 75%; }
+        }
+      }
+      @keyframes peek { from { transform: translateY(80%); } }
       @media (prefers-reduced-motion: reduce) {
         html { scroll-behavior: auto; }
       }

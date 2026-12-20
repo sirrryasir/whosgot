@@ -2,7 +2,7 @@
 
 All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 0.1.1 - 2026-12-20
 
 ### Fixed
 
@@ -13,7 +13,8 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ### Added
 
-- Documentation in `docs/`.
+- Documentation in `docs/` and at <https://whosgot.yaasir.dev>, where you can also try whosgot in the browser.
+- Shorter install commands: `https://whosgot.yaasir.dev/install.sh` and `install.ps1` forward to the installers of the newest release.
 
 ## 0.1.0 - 2026-12-20
 

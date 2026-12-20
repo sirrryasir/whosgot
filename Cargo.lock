@@ -3100,7 +3100,7 @@ dependencies = [
 
 [[package]]
 name = "whosgot"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -3129,7 +3129,7 @@ dependencies = [
 
 [[package]]
 name = "whosgot-containers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bollard",
  "serde_json",
@@ -3141,7 +3141,7 @@ dependencies = [
 
 [[package]]
 name = "whosgot-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "criterion",
  "directories",
@@ -3163,7 +3163,7 @@ dependencies = [
 
 [[package]]
 name = "whosgot-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "humantime",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "whosgot-sys"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "libproc",
@@ -3193,14 +3193,14 @@ dependencies = [
 
 [[package]]
 name = "whosgot-testbed"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "whosgot-tui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "crossterm",
@@ -3474,7 +3474,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "whosgot-core",

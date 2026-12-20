@@ -1,0 +1,150 @@
+---
+// The ports of the sample computer, sitting on a wire with the owl. Point at one and the
+// headline asks who has it; press it and it drops off.
+import Owl from './Owl.astro';
+
+const left = [
+  [9000, 'MinIO in shop. Docker Compose started it.', 'far', 2],
+  [3212, 'Next.js 16 in shop-web. Claude Code started it.', 'far', -3],
+  [3100, 'Vite in docs-site. VS Code started it.', '', 1],
+  [3000, 'A container in shop. Docker Compose started it.', '', -2],
+];
+const right = [
+  [3210, 'Next.js 16 in shop. Claude Code started it, and that session has ended.', '', 3],
+  [5433, 'PostgreSQL 16 in shop. Docker Compose started it.', '', -1],
+  [3211, 'Uvicorn in shop. You started it in tmux.', 'far', 2],
+  [3773, 't3-server, outside any project. systemd started it.', 'far', -2],
+];
+---
+
+<div class="wire" id="wire">
+  {left.map(([port, who, far, tilt], i) => (
+    <button type="button" class:list={['port', far]} data-port={port} data-who={who} style={`--tilt: ${tilt}deg; --i: ${i}`}>{port}</button>
+  ))}
+  <div class="bird"><Owl /></div>
+  {right.map(([port, who, far, tilt], i) => (
+    <button type="button" class:list={['port', far]} data-port={port} data-who={who} style={`--tilt: ${tilt}deg; --i: ${i + 4}`}>{port}</button>
+  ))}
+</div>
+
+<script>
+  import { asks, calm, freed } from '../scripts/headline.js';
+  import { look, mood } from '../scripts/owl.js';
+
+  const wire = document.querySelector('#wire');
+  const answer = document.querySelector('#answer');
+  const ports = [...wire.querySelectorAll('.port')];
+  let picked;
+  let touched = false;
+
+  function pick(port) {
+    if (port === picked || port.classList.contains('gone')) return;
+    picked?.classList.remove('picked');
+    picked = port;
+    port.classList.add('picked');
+    asks(port.dataset.port);
+    mood('awake');
+    const box = port.getBoundingClientRect();
+    look(box.left + box.width / 2, box.top + box.height / 2);
+  }
+
+  function ask(port) {
+    touched = true;
+    pick(port);
+    if (port === picked) answer.textContent = `${port.dataset.who} Press it to stop it.`;
+  }
+
+  function stop(port) {
+    port.classList.add('gone');
+    port.classList.remove('picked');
+    picked = undefined;
+    freed([port.dataset.port]);
+    answer.textContent = 'whosgot asks first, then frees the port.';
+    mood('wink');
+    setTimeout(() => mood('awake'), 1500);
+    // Dev servers come back.
+    setTimeout(() => {
+      port.classList.remove('gone');
+      if (!calm) port.animate([{ transform: 'translateY(-70px)', opacity: 0 }, {}], { duration: 420, easing: 'cubic-bezier(0.3, 1.4, 0.5, 1)' });
+    }, 6000);
+  }
+
+  for (const port of ports) {
+    port.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') ask(port);
+    });
+    port.addEventListener('focus', () => {
+      if (port.matches(':focus-visible')) ask(port);
+    });
+    port.addEventListener('click', () => {
+      if (port.classList.contains('gone')) return;
+      if (port === picked && touched) stop(port);
+      else ask(port);
+    });
+  }
+
+  // Once, as the page opens: the owl wakes and looks along the wire.
+  if (!calm) {
+    [3100, 3210, 3000].forEach((port, i) => {
+      setTimeout(() => {
+        if (!touched) pick(ports.find((p) => p.dataset.port === String(port)));
+      }, 1100 + i * 480);
+    });
+  }
+</script>
+
+<style>
+  .wire {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: clamp(10px, 1.6vw, 26px);
+    padding-inline: 16px;
+    border-bottom: 2px solid var(--fg);
+  }
+  .bird { flex: none; width: clamp(104px, 11vw, 150px); margin: 0 clamp(4px, 1vw, 16px) -3px; }
+  .port {
+    flex: none;
+    height: 48px;
+    padding: 0 14px;
+    border: 1.5px solid var(--fg);
+    border-radius: var(--r) var(--r) 4px 4px;
+    background: var(--bg);
+    color: var(--fg);
+    font: 700 15px var(--mono);
+    cursor: pointer;
+    transform: rotate(var(--tilt));
+    transform-origin: 50% 100%;
+    transition: transform 0.28s cubic-bezier(0.3, 1.5, 0.5, 1), opacity 0.2s;
+  }
+  .port.picked { background: var(--fg); color: var(--bg); transform: translateY(-12px); }
+  .port.gone {
+    opacity: 0;
+    transform: translateY(150px) rotate(38deg);
+    transition: transform 0.55s cubic-bezier(0.5, 0, 0.9, 0.6), opacity 0.2s 0.35s;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .port { animation: land 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) backwards; animation-delay: calc(0.15s + var(--i) * 60ms); }
+    .bird :global(.eye) { animation: wake 1.1s ease-out backwards; }
+  }
+  @keyframes land {
+    from { opacity: 0; transform: translateY(-90px) rotate(calc(var(--tilt) * 5)); }
+  }
+  @keyframes wake {
+    0%, 45% { transform: scaleY(0.14); }
+    62% { transform: none; }
+    72% { transform: scaleY(0.14); }
+    84% { transform: none; }
+  }
+  @media (max-width: 1000px) { .far { display: none; } }
+  @media (max-width: 560px) {
+    .wire { gap: 10px; padding-inline: 8px; }
+    .bird { width: 92px; margin-inline: 0; }
+    .port { height: 48px; padding: 0 7px; font-size: 14px; }
+  }
+  @media (max-width: 350px) {
+    .bird { width: 76px; }
+    .port { padding: 0 5px; font-size: 13px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .port, .port.gone { transition: none; } }
+</style>

@@ -4,8 +4,9 @@ const { label, items, prompt = false } = Astro.props;
 const id = label.toLowerCase().replaceAll(' ', '-');
 ---
 
-<div class="tabs" data-tabs>
+<div class:list={['tabs', { prompt }]} data-tabs>
   <div class="names" role="tablist" aria-label={label}>
+    <span class="thumb" aria-hidden="true"></span>
     {items.map(({ name, os }, i) => (
       <button
         type="button"
@@ -19,24 +20,43 @@ const id = label.toLowerCase().replaceAll(' ', '-');
       >{name}</button>
     ))}
   </div>
-  {items.map(({ code }, i) => (
+  <div class:list={{ stack: prompt }}>
+  {items.map(({ code, os }, i) => (
     <div class:list={['panel', { prompt }]} role="tabpanel" id={`${id}-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={i > 0}>
-      <pre tabindex="0"><code>{code.trimEnd()}</code></pre>
-      {prompt && <button type="button" class="copy">Copy</button>}
+      <pre tabindex="0"><code data-prompt={os === 'windows' ? '> ' : '$ '}>{prompt ? code.split(/(?<=[a-z]\/)/).map((part) => <Fragment>{part}<wbr /></Fragment>) : code.trimEnd()}</code></pre>
+      {prompt && (
+        <button type="button" class="copy" aria-label="Copy the command" title="Copy">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" /></g>
+            <path class="tick" d="M5 12.5l4.5 4.5L19 7.5" />
+          </svg>
+        </button>
+      )}
     </div>
   ))}
+  </div>
 </div>
 
 <script>
   for (const tabs of document.querySelectorAll('[data-tabs]')) {
     const names = [...tabs.querySelectorAll('[role=tab]')];
     const panels = [...tabs.querySelectorAll('[role=tabpanel]')];
+    const thumb = tabs.querySelector('.thumb');
+    const place = () => {
+      const tab = names.find((name) => name.ariaSelected === 'true');
+      thumb.style.width = `${tab.offsetWidth}px`;
+      thumb.style.height = `${tab.offsetHeight}px`;
+      thumb.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
+    };
+    const sizes = new ResizeObserver(place);
+    names.forEach((tab) => sizes.observe(tab));
     const pick = (n) => {
       names.forEach((tab, i) => {
         tab.ariaSelected = String(i === n);
         tab.tabIndex = i === n ? 0 : -1;
         panels[i].hidden = i !== n;
       });
+      place();
     };
     names.forEach((tab, i) => {
       tab.addEventListener('click', () => pick(i));
@@ -54,12 +74,16 @@ const id = label.toLowerCase().replaceAll(' ', '-');
         const code = button.previousElementSibling;
         try {
           await navigator.clipboard.writeText(code.textContent);
-          button.textContent = 'Copied';
+          button.classList.add('done');
+          button.ariaLabel = 'Copied';
         } catch {
           getSelection().selectAllChildren(code);
-          button.textContent = 'Selected';
+          button.ariaLabel = 'Selected';
         }
-        setTimeout(() => (button.textContent = 'Copy'), 1600);
+        setTimeout(() => {
+          button.classList.remove('done');
+          button.ariaLabel = 'Copy the command';
+        }, 1600);
       });
     }
   }
@@ -73,6 +97,7 @@ const id = label.toLowerCase().replaceAll(' ', '-');
     overflow: hidden;
   }
   .names {
+    position: relative;
     display: flex;
     gap: 2px;
     padding: 5px;
@@ -80,52 +105,76 @@ const id = label.toLowerCase().replaceAll(' ', '-');
     overflow-x: auto;
     scrollbar-width: none;
   }
+  .thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: var(--r-small);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+    transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
   .names button {
+    position: relative;
     flex: none;
-    height: 34px;
-    padding: 0 12px;
+    height: 30px;
+    padding: 0 11px;
     border: 0;
     border-radius: var(--r-small);
     background: none;
     color: var(--soft);
-    font: 500 15px var(--text);
+    font: 500 13px var(--text);
     cursor: pointer;
   }
-  .names .mono { font: 400 14px var(--mono); }
-  .names button:hover { color: var(--fg); }
-  .names button[aria-selected='true'] { background: var(--bg); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+  .names .mono { font: 400 13px var(--mono); }
+  .names button:hover, .names button[aria-selected='true'] { color: var(--fg); }
   .names button:focus-visible, pre:focus-visible { outline-offset: -2px; }
-  .panel { display: flex; align-items: center; }
   .panel[hidden] { display: none; }
   pre {
-    flex: 1;
     min-width: 0;
     margin: 0;
-    padding: 18px 20px;
+    padding: 16px 18px;
     overflow-x: auto;
-    font: 400 14px/1.65 var(--mono);
+    font: 400 13px/1.6 var(--mono);
     font-variant-ligatures: none;
   }
   pre code { font-size: inherit; }
-  .prompt pre { scrollbar-width: none; }
-  .prompt code::before { content: '$ '; color: var(--soft); }
+
+  /* Commands share one cell, so the box keeps its height when you change tabs. */
+  .stack { display: grid; }
+  .stack .panel { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 6px 5px 16px; }
+  .stack .panel[hidden] { visibility: hidden; }
+  .stack pre { padding: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .stack code { display: block; padding-left: 2ch; text-indent: -2ch; }
+  .stack code::before { content: attr(data-prompt); color: var(--soft); }
   .copy {
-    flex: none;
-    min-width: 84px;
+    display: grid;
+    place-items: center;
+    width: 36px;
     height: 36px;
-    margin-right: 10px;
+    padding: 0;
     border: 0;
     border-radius: var(--r-small);
-    background: var(--fg);
-    color: var(--bg);
-    font: 600 15px var(--text);
+    background: none;
+    color: var(--soft);
     cursor: pointer;
-    transition: transform 120ms ease-out;
   }
-  .copy:active { transform: translateY(1px); }
+  .copy:hover { background: var(--bg); color: var(--fg); }
+  .copy:active { transform: scale(0.94); }
+  .copy svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .sheets, .tick { transform-origin: center; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.12s; }
+  .tick, .done .sheets { opacity: 0; transform: scale(0.6); }
+  .done { color: var(--fg); }
+  .done .tick { opacity: 1; transform: none; }
   @media (max-width: 720px) {
-    .names button { height: 40px; }
-    .copy { height: 44px; }
-    pre { padding: 16px; font-size: 13px; }
+    .names button { height: 40px; padding: 0 12px; }
+    .copy { width: 44px; height: 44px; }
+    .prompt .names { flex-wrap: wrap; }
+    .prompt .names button { flex: 1 0 auto; }
+    .stack .panel { padding-left: 16px; }
+    pre { padding: 14px 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .thumb, .sheets, .tick { transition: none; }
   }
 </style>

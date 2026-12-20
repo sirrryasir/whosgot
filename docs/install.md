@@ -5,7 +5,7 @@ Pick one. Each of them gives you a single program called `whosgot`.
 ## Linux and macOS
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.sh | sh
+curl -fsSL https://whosgot.yaasir.dev/install.sh | sh
 ```
 
 The script puts the program in `~/.local/bin` and adds that folder to your `PATH`. Open a new terminal afterwards.
@@ -15,7 +15,7 @@ The script puts the program in `~/.local/bin` and adds that folder to your `PATH
 In PowerShell:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.ps1 | iex"
+powershell -ep bypass -c "irm https://whosgot.yaasir.dev/install.ps1 | iex"
 ```
 
 There is also an `.msi` on the [releases page](https://github.com/sirrryasir/whosgot/releases/latest).

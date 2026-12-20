@@ -29,7 +29,7 @@ const keys = [
     </div>
   </div>
   <div class="under">
-    <p class="say" role="status">This is whosgot itself, on a sample computer. <span class="mouse">Click it and use your keyboard.</span><span class="touch">Tap a row, then use these keys.</span></p>
+    <p class="say" role="status"><span class="mouse">Click it and use your keyboard.</span><span class="touch">Tap a row, then use these keys.</span></p>
     <div class="keys">
       {keys.map(([key, cap, what]) => (
         <button type="button" data-key={key}><kbd>{cap}</kbd>{what}</button>
@@ -40,13 +40,14 @@ const keys = [
 
 <script>
   import { load } from '../scripts/whosgot.js';
+  import { asks, freed } from '../scripts/headline.js';
   import { look, mood } from '../scripts/owl.js';
 
   const demo = document.querySelector('#demo');
   const screen = demo.querySelector('.screen');
   const pre = demo.querySelector('pre');
   const say = demo.querySelector('.say');
-  const title = document.querySelector('#who');
+  const turn = say.innerHTML;
 
   let app;
   let quit = false;
@@ -59,7 +60,8 @@ const keys = [
     const probe = document.createElement('span');
     probe.textContent = '0'.repeat(100);
     pre.append(probe);
-    const { width } = probe.getBoundingClientRect();
+    // Not getBoundingClientRect: the window is tilted while it scrolls in.
+    const width = probe.offsetWidth;
     probe.remove();
     const style = getComputedStyle(pre);
     const line = parseFloat(style.lineHeight);
@@ -99,13 +101,13 @@ const keys = [
     if (!frame) return;
     if (frame.lines) draw(frame.lines);
     if (driven && frame.port && frame.port !== port) {
-      title.textContent = `Who's got port ${frame.port}?`;
+      asks(frame.port);
       mood('awake');
     }
     port = frame.port ?? port;
     for (const [what, value] of frame.page) {
       if (what === 'free') {
-        title.textContent = value.length === 1 ? `Port ${value[0]} is free.` : `${value.length} ports are free.`;
+        freed(value);
         mood('wink');
       } else if (what === 'copy') {
         navigator.clipboard?.writeText(value).catch(() => {});
@@ -141,6 +143,10 @@ const keys = [
   function press(name, shift) {
     if (!app) return false;
     driven = true;
+    demo.querySelector(`[data-key="${CSS.escape(name)}"]`)?.animate(
+      [{ background: 'var(--fg)', color: 'var(--bg)' }, {}],
+      { duration: 350, easing: 'ease-out' },
+    );
     if (quit) {
       mood('awake');
       start();
@@ -165,8 +171,9 @@ const keys = [
     if (!app || quit || String(getSelection())) return;
     const box = pre.getBoundingClientRect();
     const c = cells();
-    const x = Math.floor((e.clientX - box.left - c.left) / c.cw);
-    const y = Math.floor((e.clientY - box.top - c.top) / c.ch);
+    const scale = box.width / pre.offsetWidth;
+    const x = Math.floor(((e.clientX - box.left) / scale - c.left) / c.cw);
+    const y = Math.floor(((e.clientY - box.top) / scale - c.top) / c.ch);
     if (x < 0 || y < 0 || x >= c.w || y >= c.h) return;
     driven = true;
     guard(() => app.click(x, y));
@@ -176,6 +183,47 @@ const keys = [
     const button = e.target.closest('button');
     if (button) press(button.dataset.key, false);
   });
+
+  // whosgot plays once by itself when you reach it: finds 3210, asks, stops it. Any touch takes over.
+  const steps = [[900, 'ArrowDown'], [500, 'ArrowDown'], [1300, 'x'], [2400, 'y']];
+  let playing;
+
+  function play([step, ...rest]) {
+    if (!step) {
+      playing = setTimeout(stopPlaying, 2600);
+      return;
+    }
+    playing = setTimeout(() => {
+      press(step[1], false);
+      play(rest);
+    }, step[0]);
+  }
+
+  function stopPlaying() {
+    if (!playing) return;
+    clearTimeout(playing);
+    playing = undefined;
+    say.innerHTML = turn;
+  }
+
+  for (const event of ['pointerdown', 'keydown']) {
+    demo.addEventListener(event, () => {
+      driven = true;
+      stopPlaying();
+    }, true);
+  }
+
+  function playWhenSeen() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      seen.disconnect();
+      if (driven || !app) return;
+      say.textContent = 'It asks first, then frees the port.';
+      play(steps);
+    }, { threshold: 0.7 });
+    seen.observe(screen);
+  }
 
   async function boot() {
     try {
@@ -188,6 +236,7 @@ const keys = [
     }
     demo.classList.add('live');
     start();
+    playWhenSeen();
     timer = setInterval(() => {
       if (!quit && !document.hidden) guard(() => app.tick());
     }, 250);
@@ -204,6 +253,21 @@ const keys = [
 </script>
 
 <style>
+  /* The window tilts flat as it scrolls into view. */
+  @media (prefers-reduced-motion: no-preference) {
+    @supports (animation-timeline: view()) {
+      .window {
+        animation: settle linear both;
+        animation-timeline: view();
+        animation-range: entry 0% entry 85%;
+        transform-origin: 50% 0;
+      }
+    }
+  }
+  @keyframes settle {
+    from { transform: perspective(1400px) translateY(48px) rotateX(14deg) scale(0.92); }
+    to { transform: none; }
+  }
   .window {
     border: 1px solid var(--line);
     border-radius: var(--r);
@@ -212,7 +276,7 @@ const keys = [
   }
   .screen {
     position: relative;
-    height: calc(26 * 19px + 24px);
+    height: calc(25 * 19px + 48px);
     cursor: default;
   }
   .screen:focus-visible {
@@ -230,9 +294,9 @@ const keys = [
     position: absolute;
     inset: 0;
     margin: 0;
-    padding: 12px 14px;
+    padding: 24px 22px;
     overflow: hidden;
-    font: 400 14.4px/19px var(--mono);
+    font: 400 13px/19px var(--mono);
     font-variant-ligatures: none;
     color: var(--t-fg);
     visibility: hidden;
@@ -265,12 +329,12 @@ const keys = [
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px 32px;
-    padding-top: 14px;
+    gap: 16px 32px;
+    padding-top: 24px;
   }
   .say {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     color: var(--soft);
   }
   .touch { display: none; }
@@ -290,13 +354,13 @@ const keys = [
     display: flex;
     align-items: center;
     gap: 7px;
-    height: 34px;
+    height: 30px;
     padding: 0 11px 0 6px;
     border: 1px solid var(--line);
     border-radius: var(--r-small);
     background: var(--bg);
     color: var(--soft);
-    font: 500 14px var(--text);
+    font: 500 13px var(--text);
     cursor: pointer;
     transition: transform 120ms ease-out;
   }
@@ -308,7 +372,7 @@ const keys = [
     border-radius: 4px;
     background: var(--raise);
     color: var(--fg);
-    font: 400 12px/18px var(--mono);
+    font: 400 11px/16px var(--mono);
     text-align: center;
   }
   @media (max-width: 720px) {

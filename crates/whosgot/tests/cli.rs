@@ -1396,9 +1396,9 @@ fn schema_prints_the_committed_schema() {
 fn version_and_man_and_completions() {
     let o = run(&["version"]);
     assert_eq!(o.code, 0);
-    assert!(o.stdout.starts_with("whosgot 0.1.0"), "{}", o.stdout);
+    assert!(o.stdout.starts_with("whosgot 0.1.1"), "{}", o.stdout);
     let j = run(&["version", "--json"]).json();
-    assert_eq!(j["version"], "0.1.0");
+    assert_eq!(j["version"], "0.1.1");
     assert_eq!(j["schema_version"], "whosgot/v1");
     assert!(run(&["man"]).stdout.contains(".TH whosgot"));
     for sh in ["bash", "zsh", "fish", "powershell", "elvish", "nushell"] {
@@ -1547,7 +1547,7 @@ fn help_and_version_flags() {
     assert!(h.stdout.contains("find-free"));
     assert!(!h.stdout.contains("__ctrl"));
     assert!(!h.stdout.contains("--scenario"));
-    assert_eq!(run(&["--version"]).stdout, "whosgot 0.1.0\n");
+    assert_eq!(run(&["--version"]).stdout, "whosgot 0.1.1\n");
 }
 
 // ---------------------------------------------------------------- real probe

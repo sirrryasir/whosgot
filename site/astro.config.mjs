@@ -13,7 +13,11 @@ export default defineConfig({
         replacesTitle: true,
       },
       favicon: '/favicon.svg',
-      components: { ThemeSelect: './src/components/ThemeToggle.astro' },
+      components: {
+        Footer: './src/components/Footer.astro',
+        Search: './src/components/Search.astro',
+        ThemeSelect: './src/components/ThemeToggle.astro',
+      },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/sirrryasir/whosgot' }],
       customCss: ['./src/styles/tokens.css', './src/styles/docs.css'],
       head: [
@@ -27,7 +31,8 @@ export default defineConfig({
           borderColor: 'var(--line)',
           codeBackground: 'var(--raise)',
           codeFontFamily: 'var(--mono)',
-          codeFontSize: '0.875rem',
+          codeFontSize: '13px',
+          codePaddingBlock: '0.7rem',
           frames: { shadowColor: 'transparent', terminalBackground: 'var(--raise)', terminalTitlebarBackground: 'var(--raise)', terminalTitlebarBorderBottomColor: 'transparent' },
         },
         defaultProps: { frame: 'none' },

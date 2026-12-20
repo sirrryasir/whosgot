@@ -33,16 +33,16 @@ Your dev server says `address already in use`. whosgot tells you which program h
 - The same binary is a terminal screen, a command line with `--json`, and an MCP server for coding agents.
 - It runs on Linux, macOS and Windows, and has no telemetry.
 
-Every command, key and setting is explained in the [documentation](https://github.com/sirrryasir/whosgot/blob/main/docs/README.md).
+Every command, key and setting is explained in the [documentation](https://whosgot.yaasir.dev/docs/). You can [try whosgot in your browser](https://whosgot.yaasir.dev/#try) first.
 
 ## Install
 
 ```sh
 # Linux and macOS: puts the binary in ~/.local/bin
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.sh | sh
+curl -fsSL https://whosgot.yaasir.dev/install.sh | sh
 
 # Windows (PowerShell)
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/sirrryasir/whosgot/releases/latest/download/whosgot-installer.ps1 | iex"
+powershell -ep bypass -c "irm https://whosgot.yaasir.dev/install.ps1 | iex"
 
 # Homebrew (macOS and Linux)
 brew install sirrryasir/tap/whosgot

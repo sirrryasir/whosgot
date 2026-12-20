@@ -1,0 +1,12 @@
+---
+// Starlight's footer, with the maker's name under it.
+import Default from '@astrojs/starlight/components/Footer.astro';
+import Maker from './Maker.astro';
+---
+
+<Default />
+<p><Maker /></p>
+
+<style>
+  p { margin: 3rem 0 0; padding-top: 1.5rem; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+</style>

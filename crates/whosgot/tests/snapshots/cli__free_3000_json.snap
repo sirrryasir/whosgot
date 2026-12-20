@@ -52,6 +52,6 @@ expression: v
   "schema": "whosgot/v1",
   "tool": {
     "name": "whosgot",
-    "version": "0.1.0"
+    "version": "0.1.1"
   }
 }
