@@ -1,0 +1,320 @@
+---
+// whosgot itself, compiled to WebAssembly. Until it has loaded, and without JavaScript, a
+// screenshot stands in.
+const keys = [
+  ['ArrowUp', '↑', 'Up'],
+  ['ArrowDown', '↓', 'Down'],
+  ['Enter', 'enter', 'Actions'],
+  ['/', '/', 'Find'],
+  ['x', 'x', 'Stop'],
+  ['y', 'y', 'Yes'],
+  ['Escape', 'esc', 'Back'],
+  ['?', '?', 'All keys'],
+];
+---
+
+<div class="demo" id="demo">
+  <div class="window">
+    <div
+      class="screen"
+      tabindex="0"
+      role="application"
+      aria-label="whosgot on a sample computer. Arrow keys move, x stops a port, question mark lists every key. Tab leaves the demo."
+    >
+      <picture class="still">
+        <img class="for-dark" src="/screen-dark.png" width="1884" height="1004" alt="The whosgot screen: ports by project on the left, details of the selected port on the right" />
+        <img class="for-light" src="/screen-light.png" width="1884" height="1004" alt="The whosgot screen: ports by project on the left, details of the selected port on the right" />
+      </picture>
+      <pre aria-live="off"></pre>
+    </div>
+  </div>
+  <div class="under">
+    <p class="say" role="status">This is whosgot itself, on a sample computer. <span class="mouse">Click it and use your keyboard.</span><span class="touch">Tap a row, then use these keys.</span></p>
+    <div class="keys">
+      {keys.map(([key, cap, what]) => (
+        <button type="button" data-key={key}><kbd>{cap}</kbd>{what}</button>
+      ))}
+    </div>
+  </div>
+</div>
+
+<script>
+  import { load } from '../scripts/whosgot.js';
+  import { look, mood } from '../scripts/owl.js';
+
+  const demo = document.querySelector('#demo');
+  const screen = demo.querySelector('.screen');
+  const pre = demo.querySelector('pre');
+  const say = demo.querySelector('.say');
+  const title = document.querySelector('#who');
+
+  let app;
+  let quit = false;
+  let driven = false;
+  let timer;
+  let port;
+
+  // A cell is measured, not guessed: the columns must match the font that really loaded.
+  function cells() {
+    const probe = document.createElement('span');
+    probe.textContent = '0'.repeat(100);
+    pre.append(probe);
+    const { width } = probe.getBoundingClientRect();
+    probe.remove();
+    const style = getComputedStyle(pre);
+    const line = parseFloat(style.lineHeight);
+    const pad = (side) => parseFloat(style[`padding${side}`]);
+    return {
+      w: Math.max(1, Math.floor((pre.clientWidth - pad('Left') - pad('Right')) / (width / 100))),
+      h: Math.max(1, Math.floor((pre.clientHeight - pad('Top') - pad('Bottom')) / line)),
+      cw: width / 100,
+      ch: line,
+      left: pad('Left'),
+      top: pad('Top'),
+    };
+  }
+
+  function draw(lines) {
+    pre.replaceChildren(
+      ...lines.map((runs) => {
+        const row = document.createElement('div');
+        for (const [text, look] of runs) {
+          const span = document.createElement('span');
+          span.className = look;
+          span.textContent = text;
+          row.append(span);
+        }
+        return row;
+      }),
+    );
+    if (!driven) return;
+    const row = pre.querySelector('.reversed');
+    if (row) {
+      const box = row.getBoundingClientRect();
+      look(box.left + box.width / 2, box.top);
+    }
+  }
+
+  function show(frame) {
+    if (!frame) return;
+    if (frame.lines) draw(frame.lines);
+    if (driven && frame.port && frame.port !== port) {
+      title.textContent = `Who's got port ${frame.port}?`;
+      mood('awake');
+    }
+    port = frame.port ?? port;
+    for (const [what, value] of frame.page) {
+      if (what === 'free') {
+        title.textContent = value.length === 1 ? `Port ${value[0]} is free.` : `${value.length} ports are free.`;
+        mood('wink');
+      } else if (what === 'copy') {
+        navigator.clipboard?.writeText(value).catch(() => {});
+      } else if (what === 'quit') {
+        quit = true;
+        mood('asleep');
+        pre.textContent = `${value ? `${value}\n` : ''}$ \n\nYou quit whosgot. Press any key to open it again.`;
+      }
+    }
+  }
+
+  function guard(step) {
+    try {
+      show(step());
+    } catch (e) {
+      console.error(e);
+      clearInterval(timer);
+      app = undefined;
+      demo.classList.remove('live');
+      say.textContent = 'The demo stopped working. Reload the page to start it again.';
+    }
+  }
+
+  function start() {
+    quit = false;
+    port = undefined;
+    const { w, h } = cells();
+    guard(() => app.start(w, h));
+    // Port 3000 is the second row, and the headline asks about it.
+    guard(() => app?.key('ArrowDown'));
+  }
+
+  function press(name, shift) {
+    if (!app) return false;
+    driven = true;
+    if (quit) {
+      mood('awake');
+      start();
+      return true;
+    }
+    let known = true;
+    guard(() => {
+      const frame = app.key(name, shift);
+      known = frame !== null;
+      return frame;
+    });
+    return known;
+  }
+
+  screen.addEventListener('keydown', (e) => {
+    // Browser shortcuts and Tab stay with the browser, so nobody is stuck in the demo.
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'Tab') return;
+    if (press(e.key, e.shiftKey)) e.preventDefault();
+  });
+
+  screen.addEventListener('click', (e) => {
+    if (!app || quit || String(getSelection())) return;
+    const box = pre.getBoundingClientRect();
+    const c = cells();
+    const x = Math.floor((e.clientX - box.left - c.left) / c.cw);
+    const y = Math.floor((e.clientY - box.top - c.top) / c.ch);
+    if (x < 0 || y < 0 || x >= c.w || y >= c.h) return;
+    driven = true;
+    guard(() => app.click(x, y));
+  });
+
+  demo.querySelector('.keys').addEventListener('click', (e) => {
+    const button = e.target.closest('button');
+    if (button) press(button.dataset.key, false);
+  });
+
+  async function boot() {
+    try {
+      await document.fonts.load('14px "JetBrains Mono"');
+      app = await load(fetch('/whosgot.wasm'));
+    } catch (e) {
+      console.error(e);
+      say.textContent = 'The live demo could not start in this browser. This is a picture of it.';
+      return;
+    }
+    demo.classList.add('live');
+    start();
+    timer = setInterval(() => {
+      if (!quit && !document.hidden) guard(() => app.tick());
+    }, 250);
+    let pending;
+    new ResizeObserver(() => {
+      clearTimeout(pending);
+      pending = setTimeout(() => {
+        const { w, h } = cells();
+        if (app && !quit) guard(() => app.resize(w, h));
+      }, 80);
+    }).observe(pre);
+  }
+  boot();
+</script>
+
+<style>
+  .window {
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--term);
+    overflow: hidden;
+  }
+  .screen {
+    position: relative;
+    height: calc(26 * 19px + 24px);
+    cursor: default;
+  }
+  .screen:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: -2px;
+    border-radius: var(--r);
+  }
+  .still img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: left top;
+  }
+  pre {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    padding: 12px 14px;
+    overflow: hidden;
+    font: 400 14.4px/19px var(--mono);
+    font-variant-ligatures: none;
+    color: var(--t-fg);
+    visibility: hidden;
+  }
+  .live pre {
+    visibility: visible;
+  }
+  .live .still {
+    display: none;
+  }
+  pre :global(div) {
+    height: 19px;
+    white-space: pre;
+  }
+  pre :global(.bold) { font-weight: 700; }
+  pre :global(.dim) { opacity: 0.6; }
+  pre :global(.underlined) { text-decoration: underline; }
+  pre :global(.crossed) { text-decoration: line-through; }
+  pre :global(span) { display: inline-block; height: 19px; color: var(--c); }
+  pre :global(.fg-blue) { --c: var(--t-blue); }
+  pre :global(.fg-red) { --c: var(--t-red); }
+  pre :global(.fg-green) { --c: var(--t-green); }
+  pre :global(.fg-yellow) { --c: var(--t-yellow); }
+  pre :global(.fg-cyan) { --c: var(--t-cyan); }
+  pre :global(.fg-darkgray) { --c: var(--t-gray); }
+  pre :global(.reversed) { background: var(--c, var(--t-fg)); color: var(--term); }
+
+  .under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 32px;
+    padding-top: 14px;
+  }
+  .say {
+    margin: 0;
+    font-size: 15px;
+    color: var(--soft);
+  }
+  .touch { display: none; }
+  @media (pointer: coarse) {
+    .mouse { display: none; }
+    .touch { display: inline; }
+  }
+  .keys {
+    display: none;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .live .keys {
+    display: flex;
+  }
+  .keys button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 34px;
+    padding: 0 11px 0 6px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-small);
+    background: var(--bg);
+    color: var(--soft);
+    font: 500 14px var(--text);
+    cursor: pointer;
+    transition: transform 120ms ease-out;
+  }
+  .keys button:hover { color: var(--fg); background: var(--raise); }
+  .keys button:active { transform: translateY(1px); }
+  kbd {
+    min-width: 22px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--raise);
+    color: var(--fg);
+    font: 400 12px/18px var(--mono);
+    text-align: center;
+  }
+  @media (max-width: 720px) {
+    .screen { height: calc(27 * 16px + 20px); }
+    pre { font-size: 12px; line-height: 16px; padding: 10px 8px; }
+    pre :global(div), pre :global(span) { height: 16px; }
+    .keys button { height: 44px; padding: 0 14px 0 9px; }
+  }
+</style>

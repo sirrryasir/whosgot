@@ -1,0 +1,23 @@
+@font-face { font-family: Familjen; src: url(/fonts/familjen.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: Schibsted; src: url(/fonts/schibsted.woff2) format('woff2'); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url(/fonts/jetbrains.woff2) format('woff2'); font-weight: 400 700; font-display: swap; }
+
+:root {
+  --bg: #0a0a0a;
+  --fg: #f4f4f5;
+  --soft: #a3a3a8;
+  --line: #28282b;
+  --raise: #141416;
+  --head: Familjen, system-ui, sans-serif;
+  --text: Schibsted, system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --r: 10px;
+  --r-small: 6px;
+}
+:root[data-theme='light'] {
+  --bg: #fcfcfc;
+  --fg: #0a0a0a;
+  --soft: #55555a;
+  --line: #e0e0e3;
+  --raise: #f3f3f4;
+}

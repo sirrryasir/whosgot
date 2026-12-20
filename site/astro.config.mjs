@@ -1,0 +1,43 @@
+import starlight from '@astrojs/starlight';
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  site: 'https://whosgot.yaasir.dev',
+  integrations: [
+    starlight({
+      title: 'whosgot',
+      description: 'See which program has your port, and stop it safely.',
+      logo: {
+        light: '../assets/logo/whosgot-black.svg',
+        dark: '../assets/logo/whosgot-white.svg',
+        replacesTitle: true,
+      },
+      favicon: '/favicon.svg',
+      components: { ThemeSelect: './src/components/ThemeToggle.astro' },
+      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/sirrryasir/whosgot' }],
+      customCss: ['./src/styles/tokens.css', './src/styles/docs.css'],
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://whosgot.yaasir.dev/social-preview.png' } },
+        { tag: 'link', attrs: { rel: 'preload', href: '/fonts/schibsted.woff2', as: 'font', type: 'font/woff2', crossorigin: true } },
+      ],
+      expressiveCode: {
+        themes: ['vitesse-black', 'vitesse-light'],
+        styleOverrides: {
+          borderRadius: '10px',
+          borderColor: 'var(--line)',
+          codeBackground: 'var(--raise)',
+          codeFontFamily: 'var(--mono)',
+          codeFontSize: '0.875rem',
+          frames: { shadowColor: 'transparent', terminalBackground: 'var(--raise)', terminalTitlebarBackground: 'var(--raise)', terminalTitlebarBorderBottomColor: 'transparent' },
+        },
+        defaultProps: { frame: 'none' },
+      },
+      sidebar: [
+        { label: 'Start', items: [{ label: 'Overview', slug: 'docs' }, 'docs/install'] },
+        { label: 'Use it', items: ['docs/screen', 'docs/commands', 'docs/stopping', 'docs/filters', 'docs/settings'] },
+        { label: 'Automate', items: ['docs/agents', 'docs/scripts'] },
+        { label: 'Reference', items: ['docs/systems'] },
+      ],
+    }),
+  ],
+});

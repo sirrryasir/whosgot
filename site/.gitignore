@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.astro/
+# Made by sync.mjs and demo/build.sh
+src/content/docs/
+public/*.png
+public/whosgot.wasm

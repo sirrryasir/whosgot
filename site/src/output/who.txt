@@ -1,0 +1,10 @@
+3212/tcp  Next.js 16.0.3  shop-web  active
+  URL        http://localhost:3212
+  Bind       127.0.0.1:3212 (loopback only)
+  Process    48811 next-server, user dev, up 1h 16m (since 2026-12-08T13:00:00Z)
+  Command    node node_modules/.bin/next dev -p 3212
+  Tree       systemd 1 > kitty 1500 > zsh 1600 > claude 48102 > zsh 48760 > npm 48790 > node 48801 > next-server 48811
+  Project    /home/dev/Dev/shop/.worktrees/fix-cart/web
+  Origin     Claude Code, session running (ancestor claude (pid 48102)), confidence high
+  Activity   3 connections, idle 0s
+  Stop       whosgot stop 3212   (signals 3 processes: 48790, 48801, 48811)

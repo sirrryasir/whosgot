@@ -33,6 +33,8 @@ Your dev server says `address already in use`. whosgot tells you which program h
 - The same binary is a terminal screen, a command line with `--json`, and an MCP server for coding agents.
 - It runs on Linux, macOS and Windows, and has no telemetry.
 
+Every command, key and setting is explained in the [documentation](https://github.com/sirrryasir/whosgot/blob/main/docs/README.md).
+
 ## Install
 
 ```sh

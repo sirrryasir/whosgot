@@ -1,0 +1,60 @@
+---
+// One button for the home page and the docs. Starlight loads it in place of its select box.
+import { Icon } from '@astrojs/starlight/components';
+---
+
+<button class="theme" type="button" aria-label="Switch between light and dark" title="Switch theme">
+  <Icon name="sun" size="20px" class="sun" />
+  <Icon name="moon" size="20px" class="moon" />
+</button>
+
+<script>
+  const key = 'starlight-theme';
+  const light = matchMedia('(prefers-color-scheme: light)');
+  const system = () => (light.matches ? 'light' : 'dark');
+  const root = document.documentElement;
+
+  for (const button of document.querySelectorAll('button.theme')) {
+    button.addEventListener('click', () => {
+      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      root.dataset.theme = next;
+      // Choosing what the system already has means following the system again.
+      localStorage.setItem(key, next === system() ? '' : next);
+    });
+  }
+  light.addEventListener('change', () => {
+    if (!localStorage.getItem(key)) root.dataset.theme = system();
+  });
+</script>
+
+<style>
+  .theme {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    margin-inline: -10px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-small);
+    background: none;
+    color: var(--soft);
+    cursor: pointer;
+  }
+  .theme:hover { color: var(--fg); background: var(--raise); }
+  .theme:active { transform: scale(0.94); }
+  .theme:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; }
+  .theme :global(svg) {
+    grid-area: 1 / 1;
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.15s;
+  }
+  /* The icon shows the theme you will get. */
+  :global(:root[data-theme='light']) .theme :global(.sun),
+  :global(:root[data-theme='dark']) .theme :global(.moon) {
+    opacity: 0;
+    transform: rotate(-60deg) scale(0.6);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .theme :global(svg) { transition: none; }
+  }
+</style>

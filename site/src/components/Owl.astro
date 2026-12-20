@@ -1,0 +1,39 @@
+---
+// The owl from assets/logo, with eyes that can move. scripts/owl.js points them.
+const { class: name } = Astro.props;
+---
+
+<svg class:list={['owl', name]} viewBox="10 16 236 218" aria-hidden="true">
+  <path
+    fill-rule="evenodd"
+    d="M14 20C40 50 78 60 128 84C178 60 216 50 242 20V174A57 57 0 0 1 132.2 195.4L143 173L128 152L113 173L123.8 195.4A57 57 0 0 1 14 174ZM30 150A41 41 0 1 0 112 150A41 41 0 1 0 30 150ZM144 150A41 41 0 1 0 226 150A41 41 0 1 0 144 150Z"
+  ></path>
+  <g class="eye"><circle class="pupil" cx="81" cy="150" r="21"></circle></g>
+  <g class="eye"><circle class="pupil" cx="185" cy="150" r="21"></circle></g>
+</svg>
+
+<style>
+  .owl {
+    display: block;
+    fill: currentColor;
+  }
+  .eye,
+  .pupil {
+    transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .eye {
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  /* Both closed: whosgot is not running. One closed: a port was freed. */
+  .owl[data-mood='asleep'] .eye,
+  .owl[data-mood='wink'] .eye:last-child {
+    transform: scaleY(0.14);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .eye,
+    .pupil {
+      transition: none;
+    }
+  }
+</style>

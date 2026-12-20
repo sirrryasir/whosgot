@@ -1,0 +1,131 @@
+---
+// A row of names over one block of code, with a copy button. `prompt` copies and shows commands.
+const { label, items, prompt = false } = Astro.props;
+const id = label.toLowerCase().replaceAll(' ', '-');
+---
+
+<div class="tabs" data-tabs>
+  <div class="names" role="tablist" aria-label={label}>
+    {items.map(({ name, os }, i) => (
+      <button
+        type="button"
+        role="tab"
+        id={`${id}-tab-${i}`}
+        aria-controls={`${id}-${i}`}
+        aria-selected={i === 0 ? 'true' : 'false'}
+        tabindex={i === 0 ? 0 : -1}
+        data-os={os}
+        class:list={{ mono: !prompt }}
+      >{name}</button>
+    ))}
+  </div>
+  {items.map(({ code }, i) => (
+    <div class:list={['panel', { prompt }]} role="tabpanel" id={`${id}-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={i > 0}>
+      <pre tabindex="0"><code>{code.trimEnd()}</code></pre>
+      {prompt && <button type="button" class="copy">Copy</button>}
+    </div>
+  ))}
+</div>
+
+<script>
+  for (const tabs of document.querySelectorAll('[data-tabs]')) {
+    const names = [...tabs.querySelectorAll('[role=tab]')];
+    const panels = [...tabs.querySelectorAll('[role=tabpanel]')];
+    const pick = (n) => {
+      names.forEach((tab, i) => {
+        tab.ariaSelected = String(i === n);
+        tab.tabIndex = i === n ? 0 : -1;
+        panels[i].hidden = i !== n;
+      });
+    };
+    names.forEach((tab, i) => {
+      tab.addEventListener('click', () => pick(i));
+      tab.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const n = (i + step + names.length) % names.length;
+        pick(n);
+        names[n].focus();
+      });
+    });
+    for (const button of tabs.querySelectorAll('.copy')) {
+      button.addEventListener('click', async () => {
+        const code = button.previousElementSibling;
+        try {
+          await navigator.clipboard.writeText(code.textContent);
+          button.textContent = 'Copied';
+        } catch {
+          getSelection().selectAllChildren(code);
+          button.textContent = 'Selected';
+        }
+        setTimeout(() => (button.textContent = 'Copy'), 1600);
+      });
+    }
+  }
+</script>
+
+<style>
+  .tabs {
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--raise);
+    overflow: hidden;
+  }
+  .names {
+    display: flex;
+    gap: 2px;
+    padding: 5px;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .names button {
+    flex: none;
+    height: 34px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r-small);
+    background: none;
+    color: var(--soft);
+    font: 500 15px var(--text);
+    cursor: pointer;
+  }
+  .names .mono { font: 400 14px var(--mono); }
+  .names button:hover { color: var(--fg); }
+  .names button[aria-selected='true'] { background: var(--bg); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+  .names button:focus-visible, pre:focus-visible { outline-offset: -2px; }
+  .panel { display: flex; align-items: center; }
+  .panel[hidden] { display: none; }
+  pre {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    padding: 18px 20px;
+    overflow-x: auto;
+    font: 400 14px/1.65 var(--mono);
+    font-variant-ligatures: none;
+  }
+  pre code { font-size: inherit; }
+  .prompt pre { scrollbar-width: none; }
+  .prompt code::before { content: '$ '; color: var(--soft); }
+  .copy {
+    flex: none;
+    min-width: 84px;
+    height: 36px;
+    margin-right: 10px;
+    border: 0;
+    border-radius: var(--r-small);
+    background: var(--fg);
+    color: var(--bg);
+    font: 600 15px var(--text);
+    cursor: pointer;
+    transition: transform 120ms ease-out;
+  }
+  .copy:active { transform: translateY(1px); }
+  @media (max-width: 720px) {
+    .names button { height: 40px; }
+    .copy { height: 44px; }
+    pre { padding: 16px; font-size: 13px; }
+  }
+</style>

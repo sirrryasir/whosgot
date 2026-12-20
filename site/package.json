@@ -1,0 +1,15 @@
+{
+  "name": "whosgot-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "demo/build.sh",
+    "dev": "node sync.mjs && astro dev --host 127.0.0.1",
+    "build": "node sync.mjs && astro build"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2",
+    "sharp": "0.35.6"
+  }
+}

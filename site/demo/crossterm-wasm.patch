@@ -1,0 +1,100 @@
+diff --color -ruN a/src/cursor/sys.rs b/src/cursor/sys.rs
+--- a/src/cursor/sys.rs	2026-12-20 19:08:40.856331000 +0300
++++ b/src/cursor/sys.rs	2026-12-20 19:08:51.208277100 +0300
+@@ -18,3 +18,9 @@
+ #[cfg(unix)]
+ #[cfg(feature = "events")]
+ pub(crate) mod unix;
++
++#[cfg(target_family = "wasm")]
++#[cfg(feature = "events")]
++pub fn position() -> std::io::Result<(u16, u16)> {
++    Err(std::io::ErrorKind::Unsupported.into())
++}
+diff --color -ruN a/src/event/filter.rs b/src/event/filter.rs
+--- a/src/event/filter.rs	2026-12-20 19:08:40.858331000 +0300
++++ b/src/event/filter.rs	2026-12-20 19:08:51.226277000 +0300
+@@ -55,6 +55,11 @@
+         matches!(*event, InternalEvent::Event(_))
+     }
+ 
++    #[cfg(target_family = "wasm")]
++    fn eval(&self, _: &InternalEvent) -> bool {
++        true
++    }
++
+     #[cfg(windows)]
+     fn eval(&self, _: &InternalEvent) -> bool {
+         true
+diff --color -ruN a/src/event/read.rs b/src/event/read.rs
+--- a/src/event/read.rs	2026-12-20 19:08:40.858331000 +0300
++++ b/src/event/read.rs	2026-12-20 19:08:51.245276900 +0300
+@@ -21,8 +21,13 @@
+         let source = WindowsEventSource::new();
+         #[cfg(unix)]
+         let source = UnixInternalEventSource::new();
++        #[cfg(target_family = "wasm")]
++        let source: io::Result<Box<dyn EventSource>> = Err(io::ErrorKind::Unsupported.into());
+ 
++        #[cfg(not(target_family = "wasm"))]
+         let source = source.ok().map(|x| Box::new(x) as Box<dyn EventSource>);
++        #[cfg(target_family = "wasm")]
++        let source = source.ok();
+ 
+         InternalEventReader {
+             source,
+diff --color -ruN a/src/terminal/sys.rs b/src/terminal/sys.rs
+--- a/src/terminal/sys.rs	2026-12-20 19:08:40.875330900 +0300
++++ b/src/terminal/sys.rs	2026-12-20 19:08:51.451275800 +0300
+@@ -25,3 +25,36 @@
+ pub mod file_descriptor;
+ #[cfg(unix)]
+ mod unix;
++
++#[cfg(target_family = "wasm")]
++mod wasm {
++    use crate::terminal::WindowSize;
++    use std::io::{ErrorKind, Result};
++
++    pub(crate) fn enable_raw_mode() -> Result<()> {
++        Err(ErrorKind::Unsupported.into())
++    }
++    pub(crate) fn disable_raw_mode() -> Result<()> {
++        Err(ErrorKind::Unsupported.into())
++    }
++    pub(crate) fn is_raw_mode_enabled() -> bool {
++        false
++    }
++    pub(crate) fn size() -> Result<(u16, u16)> {
++        Err(ErrorKind::Unsupported.into())
++    }
++    pub(crate) fn window_size() -> Result<WindowSize> {
++        Err(ErrorKind::Unsupported.into())
++    }
++    #[cfg(feature = "events")]
++    pub fn supports_keyboard_enhancement() -> Result<bool> {
++        Ok(false)
++    }
++}
++#[cfg(target_family = "wasm")]
++#[cfg(feature = "events")]
++pub use self::wasm::supports_keyboard_enhancement;
++#[cfg(target_family = "wasm")]
++pub(crate) use self::wasm::{
++    disable_raw_mode, enable_raw_mode, is_raw_mode_enabled, size, window_size,
++};
+diff --color -ruN a/src/terminal.rs b/src/terminal.rs
+--- a/src/terminal.rs	2026-12-20 19:08:40.876330900 +0300
++++ b/src/terminal.rs	2026-12-20 19:08:51.169277300 +0300
+@@ -110,6 +110,11 @@
+         Ok(sys::is_raw_mode_enabled())
+     }
+ 
++    #[cfg(target_family = "wasm")]
++    {
++        Ok(sys::is_raw_mode_enabled())
++    }
++
+     #[cfg(windows)]
+     {
+         sys::is_raw_mode_enabled()
