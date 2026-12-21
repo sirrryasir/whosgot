@@ -1,0 +1,136 @@
+---
+import Copy from './Copy.astro';
+
+// Pick your agent on the left; the steps to give it whosgot are on the right. Commands match `whosgot mcp config`.
+const add = (where) => `Add it to ${where}`;
+const json = (server) => `{\n  "mcpServers": {\n    "whosgot": ${server}\n  }\n}`;
+const agents = [
+  { name: 'Claude Code', step: add('Claude Code'), code: 'claude mcp add whosgot -- whosgot mcp', shell: true },
+  { name: 'Gemini CLI', step: add('Gemini CLI'), code: 'gemini mcp add whosgot whosgot mcp', shell: true },
+  { name: 'Codex', step: 'Add these lines to ~/.codex/config.toml', code: '[mcp_servers.whosgot]\ncommand = "whosgot"\nargs = ["mcp"]' },
+  { name: 'Cursor', step: 'Add this to .cursor/mcp.json, or ~/.cursor/mcp.json for every project', code: json('{ "command": "whosgot", "args": ["mcp"] }') },
+  { name: 'VS Code', step: 'Add this to .mcp.json at the workspace root', code: json('{ "type": "stdio", "command": "whosgot", "args": ["mcp"], "tools": ["*"] }') },
+];
+const ask = 'What is using port 3000?';
+---
+
+<div class="agents" data-agents>
+  <div class="list" role="tablist" aria-label="Your coding agent" aria-orientation="vertical">
+    {agents.map(({ name }, i) => (
+      <button type="button" role="tab" id={`agent-tab-${i}`} aria-controls={`agent-${i}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{name}</button>
+    ))}
+  </div>
+  {agents.map(({ name, step, code, shell }, i) => (
+    <ol class="steps" role="tabpanel" id={`agent-${i}`} aria-labelledby={`agent-tab-${i}`} hidden={i > 0}>
+      <li>
+        <p>Install whosgot</p>
+        <a class="up" href="#install">Use the install command at the top of the page</a>
+      </li>
+      <li>
+        <p>{step}</p>
+        <div class="block" data-copy-root>
+          <pre tabindex="0"><code class:list={{ shell }}>{code}</code></pre>
+          <Copy label={`Copy the setup for ${name}`} />
+        </div>
+      </li>
+      <li>
+        <p>Ask {name} about a port</p>
+        <div class="block" data-copy-root>
+          <pre tabindex="0"><code class="ask">{ask}</code></pre>
+          <Copy label="Copy the question" />
+        </div>
+      </li>
+    </ol>
+  ))}
+</div>
+
+<script>
+  for (const box of document.querySelectorAll('[data-agents]')) {
+    const tabs = [...box.querySelectorAll('[role=tab]')];
+    const panels = [...box.querySelectorAll('[role=tabpanel]')];
+    const pick = (n) => {
+      tabs.forEach((tab, i) => {
+        tab.ariaSelected = String(i === n);
+        tab.tabIndex = i === n ? 0 : -1;
+        panels[i].hidden = i !== n;
+      });
+    };
+    tabs.forEach((tab, i) => {
+      tab.addEventListener('click', () => pick(i));
+      tab.addEventListener('keydown', (e) => {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const n = (i + step + tabs.length) % tabs.length;
+        pick(n);
+        tabs[n].focus();
+      });
+    });
+  }
+</script>
+
+<style>
+  .agents {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    margin-top: 32px;
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    background: var(--raise);
+    overflow: hidden;
+  }
+  .list { display: flex; flex-direction: column; gap: 2px; padding: 8px; border-right: 1px solid var(--line); }
+  .list button {
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r-small);
+    background: none;
+    color: var(--soft);
+    font: 500 13px var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+  .list button:hover { color: var(--fg); }
+  .list button[aria-selected='true'] { background: var(--bg); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); }
+  .list button:focus-visible { outline-offset: -2px; }
+
+  /* A real sequence, so the steps are numbered and joined by a line. */
+  .steps { margin: 0; padding: 20px 22px; list-style: none; counter-reset: step; }
+  .steps[hidden] { display: none; }
+  .steps li { position: relative; padding: 0 0 22px 40px; counter-increment: step; }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--soft);
+    font: 500 12px/1 var(--mono);
+  }
+  .steps li:not(:last-child)::after { content: ''; position: absolute; left: 12px; top: 28px; bottom: 4px; border-left: 1px solid var(--line); }
+  .steps p { margin: 1px 0 10px; font-size: 14px; font-weight: 500; }
+  .up { color: var(--soft); font-size: 13px; }
+  .block { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; border: 1px solid var(--line); border-radius: var(--r-small); background: var(--bg); }
+  pre { margin: 0; padding: 11px 14px; overflow-x: auto; font: 400 12.5px/1.6 var(--mono); font-variant-ligatures: none; }
+  pre:focus-visible { outline-offset: -2px; }
+  code { font-size: inherit; }
+  .shell::before { content: '$ '; color: var(--soft); }
+  .ask { color: var(--soft); }
+  .block :global(.copy) { margin: 3px; }
+
+  @media (max-width: 720px) {
+    .agents { grid-template-columns: minmax(0, 1fr); }
+    .list { flex-direction: row; overflow-x: auto; scrollbar-width: none; border-right: 0; border-bottom: 1px solid var(--line); }
+    .list button { flex: none; height: 40px; }
+    .steps { padding: 20px 16px; }
+    .block :global(.copy) { margin: 0; }
+  }
+</style>

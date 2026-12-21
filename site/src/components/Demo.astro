@@ -276,7 +276,7 @@ const keys = [
   }
   .screen {
     position: relative;
-    height: calc(25 * 19px + 48px);
+    height: calc(25 * 18px + 40px);
     cursor: default;
   }
   .screen:focus-visible {
@@ -294,9 +294,9 @@ const keys = [
     position: absolute;
     inset: 0;
     margin: 0;
-    padding: 24px 22px;
+    padding: 20px 18px;
     overflow: hidden;
-    font: 400 13px/19px var(--mono);
+    font: 400 12px/18px var(--mono);
     font-variant-ligatures: none;
     color: var(--t-fg);
     visibility: hidden;
@@ -308,14 +308,14 @@ const keys = [
     display: none;
   }
   pre :global(div) {
-    height: 19px;
+    height: 18px;
     white-space: pre;
   }
   pre :global(.bold) { font-weight: 700; }
   pre :global(.dim) { opacity: 0.6; }
   pre :global(.underlined) { text-decoration: underline; }
   pre :global(.crossed) { text-decoration: line-through; }
-  pre :global(span) { display: inline-block; height: 19px; color: var(--c); }
+  pre :global(span) { display: inline-block; height: 18px; color: var(--c); }
   pre :global(.fg-blue) { --c: var(--t-blue); }
   pre :global(.fg-red) { --c: var(--t-red); }
   pre :global(.fg-green) { --c: var(--t-green); }
@@ -334,7 +334,7 @@ const keys = [
   }
   .say {
     margin: 0;
-    font-size: 14px;
+    font-size: 13px;
     color: var(--soft);
   }
   .touch { display: none; }
@@ -360,7 +360,7 @@ const keys = [
     border-radius: var(--r-small);
     background: var(--bg);
     color: var(--soft);
-    font: 500 13px var(--text);
+    font: 500 12.5px var(--text);
     cursor: pointer;
     transition: transform 120ms ease-out;
   }

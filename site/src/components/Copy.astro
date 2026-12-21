@@ -1,0 +1,67 @@
+---
+// Copies the code of the nearest [data-copy-root], shows a tick, and the owls wink.
+const { label } = Astro.props;
+---
+
+<button type="button" class="copy" aria-label={label} title="Copy">
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+    <g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" /></g>
+    <path class="tick" d="M5 12.5l4.5 4.5L19 7.5" />
+  </svg>
+</button>
+
+<script>
+  import { mood } from '../scripts/owl.js';
+
+  for (const button of document.querySelectorAll('.copy')) {
+    const label = button.ariaLabel;
+    const code = button.closest('[data-copy-root]').querySelector('code');
+    let timer;
+    button.addEventListener('click', async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        button.classList.add('done');
+        button.ariaLabel = 'Copied';
+        mood('wink');
+        button.dispatchEvent(new Event('copied', { bubbles: true }));
+      } catch {
+        // Some blockers refuse the clipboard: select the text so the copy keys work.
+        getSelection().selectAllChildren(code);
+        button.ariaLabel = 'Selected';
+      }
+      timer = setTimeout(() => {
+        if (button.classList.contains('done')) mood('awake');
+        button.classList.remove('done');
+        button.ariaLabel = label;
+      }, 1600);
+    });
+  }
+</script>
+
+<style>
+  .copy {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-small);
+    background: none;
+    color: var(--soft);
+    cursor: pointer;
+  }
+  .copy:hover, .done { color: var(--fg); }
+  .copy:active svg { transform: scale(0.88); }
+  .copy svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .sheets, .tick { transform-origin: center; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.12s; }
+  .tick, .done .sheets { opacity: 0; transform: scale(0.6); }
+  .done .tick { opacity: 1; transform: none; }
+  @media (max-width: 720px) {
+    .copy { width: 44px; height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sheets, .tick { transition: none; }
+  }
+</style>

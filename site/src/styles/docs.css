@@ -21,30 +21,30 @@
   --sl-color-gray-6: var(--raise);
   --sl-color-black: var(--bg);
   --sl-color-backdrop-overlay: color-mix(in srgb, var(--bg) 70%, transparent);
-  --sl-content-width: 44rem;
-  --sl-sidebar-width: 17rem;
-  --sl-text-h1: 1.875rem;
-  --sl-text-h2: 1.25rem;
-  --sl-text-h3: 1.05rem;
-  --sl-nav-height: 4rem;
+  --sl-content-width: 42rem;
+  --sl-sidebar-width: 15.5rem;
+  --sl-text-h1: 1.625rem;
+  --sl-text-h2: 1.125rem;
+  --sl-text-h3: 0.95rem;
+  --sl-nav-height: 3.5rem;
 }
-.site-title img { height: 24px; }
+.site-title img { height: 20px; }
 h1, h2, h3, h4, .sl-markdown-content :is(h1, h2, h3, h4) { font-family: var(--head); letter-spacing: -0.015em; }
-.sl-markdown-content { font-size: 15px; line-height: 1.7; }
+.sl-markdown-content { font-size: 14px; line-height: 1.7; }
 .sl-markdown-content :is(h2):not(:first-child) { margin-top: 3rem; }
 .sl-markdown-content a { color: var(--fg); text-underline-offset: 3px; text-decoration-color: var(--soft); }
 .sl-markdown-content a:hover { text-decoration-color: var(--fg); }
 .sl-markdown-content img { border: 1px solid var(--line); border-radius: var(--r); }
 .sl-markdown-content code:not(pre code) { border-radius: 4px; padding: 0.1em 0.35em; }
-.sl-markdown-content table { display: table; width: 100%; font-size: 14px; }
+.sl-markdown-content table { display: table; width: 100%; font-size: 13px; }
 .sl-markdown-content th { border-bottom-color: var(--fg); }
 /* One quiet mark for the page you are on. */
-.sidebar-content a { color: var(--soft); border-radius: var(--r-small); }
+.sidebar-content a { font-size: 0.8125rem; color: var(--soft); border-radius: var(--r-small); }
 .sidebar-content a:hover { color: var(--fg); }
 .sidebar-content a[aria-current='page'], .sidebar-content a[aria-current='page']:hover { background: var(--raise); color: var(--fg); }
-.sidebar-content .large { font-size: 0.875rem; }
+.sidebar-content .large { font-size: 0.8125rem; }
 .content-panel + .content-panel { border-top: 0; padding-top: 0; }
 header.header { border-bottom: 1px solid var(--line); }
 .social-icons::after { display: none; }
 .right-group { gap: 1.75rem; padding-inline-end: 10px; }
-.pagination-links .link-title { font-size: 1rem; }
+.pagination-links .link-title { font-size: 0.875rem; }

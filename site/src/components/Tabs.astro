@@ -1,5 +1,8 @@
 ---
-// A row of names over one block of code, with a copy button. `prompt` copies and shows commands.
+import Copy from './Copy.astro';
+
+// A row of names over one block of code. `prompt` is for commands: the block is the owl's face,
+// with the prompt in one eye and the copy button in the other. Copy, and that eye winks.
 const { label, items, prompt = false } = Astro.props;
 const id = label.toLowerCase().replaceAll(' ', '-');
 ---
@@ -21,20 +24,20 @@ const id = label.toLowerCase().replaceAll(' ', '-');
     ))}
   </div>
   <div class:list={{ stack: prompt }}>
+  {prompt && ['ear', 'ear right'].map((ear) => (
+    <svg class={ear} viewBox="0 0 72 24" width="36" height="12" aria-hidden="true">
+      <path class="fill" d="M0 24V1C14 13 38 20 72 23V24Z" /><path d="M.5 24V1C14 13 38 20 72 22.5" />
+    </svg>
+  ))}
   {items.map(({ code, os }, i) => (
-    <div class:list={['panel', { prompt }]} role="tabpanel" id={`${id}-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={i > 0}>
-      <pre tabindex="0"><code data-prompt={os === 'windows' ? '> ' : '$ '}>{prompt ? code.split(/(?<=[a-z]\/)/).map((part) => <Fragment>{part}<wbr /></Fragment>) : code.trimEnd()}</code></pre>
-      {prompt && (
-        <button type="button" class="copy" aria-label="Copy the command" title="Copy">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-            <g class="sheets"><rect x="9" y="9" width="11" height="11" rx="2.5" /><path d="M15 9V6.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 6.5 15H9" /></g>
-            <path class="tick" d="M5 12.5l4.5 4.5L19 7.5" />
-          </svg>
-        </button>
-      )}
+    <div class:list={['panel', { prompt }]} role="tabpanel" id={`${id}-${i}`} aria-labelledby={`${id}-tab-${i}`} hidden={i > 0} data-copy-root>
+      {prompt && <span class="eye" aria-hidden="true">{os === 'windows' ? '>' : '$'}</span>}
+      <pre tabindex="0"><code>{prompt ? code.split('https://').map((part, i) => <>{i > 0 && <span class="scheme">https://</span>}{part}</>) : code.trimEnd()}</code></pre>
+      {prompt && <Copy label="Copy the command" />}
     </div>
   ))}
   </div>
+  {prompt && <p class="next" hidden>Paste it in <span class="where">a terminal</span>, then run <code>whosgot</code>.</p>}
 </div>
 
 <script>
@@ -50,7 +53,10 @@ const id = label.toLowerCase().replaceAll(' ', '-');
     };
     const sizes = new ResizeObserver(place);
     names.forEach((tab) => sizes.observe(tab));
+    const next = tabs.querySelector('.next');
+    let timer;
     const pick = (n) => {
+      if (next) next.hidden = true;
       names.forEach((tab, i) => {
         tab.ariaSelected = String(i === n);
         tab.tabIndex = i === n ? 0 : -1;
@@ -69,23 +75,13 @@ const id = label.toLowerCase().replaceAll(' ', '-');
         names[n].focus();
       });
     });
-    for (const button of tabs.querySelectorAll('.copy')) {
-      button.addEventListener('click', async () => {
-        const code = button.previousElementSibling;
-        try {
-          await navigator.clipboard.writeText(code.textContent);
-          button.classList.add('done');
-          button.ariaLabel = 'Copied';
-        } catch {
-          getSelection().selectAllChildren(code);
-          button.ariaLabel = 'Selected';
-        }
-        setTimeout(() => {
-          button.classList.remove('done');
-          button.ariaLabel = 'Copy the command';
-        }, 1600);
-      });
-    }
+    next && tabs.addEventListener('copied', () => {
+      const tab = names.find((name) => name.ariaSelected === 'true');
+      next.querySelector('.where').textContent = tab.dataset.os === 'windows' ? 'PowerShell' : 'a terminal';
+      next.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(() => { next.hidden = true; }, 5000);
+    });
   }
 </script>
 
@@ -140,41 +136,49 @@ const id = label.toLowerCase().replaceAll(' ', '-');
   }
   pre code { font-size: inherit; }
 
-  /* Commands share one cell, so the box keeps its height when you change tabs. */
-  .stack { display: grid; }
-  .stack .panel { grid-area: 1 / 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 5px 6px 5px 16px; }
-  .stack .panel[hidden] { visibility: hidden; }
-  .stack pre { padding: 6px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .stack code { display: block; padding-left: 2ch; text-indent: -2ch; }
-  .stack code::before { content: attr(data-prompt); color: var(--soft); }
-  .copy {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r-small);
-    background: none;
-    color: var(--soft);
-    cursor: pointer;
+  /* One slim line that shows the whole command. */
+  .prompt { overflow: visible; }
+  .prompt .names button { height: 28px; padding: 0 9px; font-size: 12.5px; }
+  .stack { position: relative; }
+  .stack .panel:not([hidden]) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 7px; }
+  .stack pre { padding: 6px 8px 6px 10px; white-space: pre; scrollbar-width: none; font-size: 12.5px; }
+  /* Hidden to the eye, as browsers do. It is still in what you copy. */
+  .scheme { font-size: 0; }
+  .ear { overflow: visible; position: absolute; left: -1px; bottom: calc(100% - 1px); fill: none; stroke: var(--line); stroke-width: 2; pointer-events: none; }
+  .ear .fill { fill: var(--raise); stroke: none; }
+  .right { left: auto; right: -1px; transform: scaleX(-1); }
+  .eye, .stack :global(.copy) { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--fg); color: var(--bg); }
+  .eye { font: 700 13px/1 var(--mono); }
+  .stack :global(.copy) { position: relative; }
+  .stack :global(.copy)::after { content: ''; position: absolute; inset: -8px; } /* A finger needs 44px. */
+  .stack :global(.copy svg) { width: 15px; height: 15px; }
+  .stack :global(.copy.done) { animation: wink 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
+  @keyframes wink { 40% { transform: scaleY(0.1); } }
+
+  /* After a copy: what to do with it. */
+  .next { margin: 10px 0 0; color: var(--soft); font-size: 13px; text-align: center; }
+  .next code { color: var(--fg); }
+  @media (prefers-reduced-motion: no-preference) {
+    .next { animation: rise 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+    @keyframes rise { from { opacity: 0; transform: translateY(-4px); } }
   }
-  .copy:hover { background: var(--bg); color: var(--fg); }
-  .copy:active { transform: scale(0.94); }
-  .copy svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
-  .sheets, .tick { transform-origin: center; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.12s; }
-  .tick, .done .sheets { opacity: 0; transform: scale(0.6); }
-  .done { color: var(--fg); }
-  .done .tick { opacity: 1; transform: none; }
   @media (max-width: 720px) {
     .names button { height: 40px; padding: 0 12px; }
-    .copy { width: 44px; height: 44px; }
-    .prompt .names { flex-wrap: wrap; }
-    .prompt .names button { flex: 1 0 auto; }
-    .stack .panel { padding-left: 16px; }
+    .prompt .names button { height: 36px; padding: 0 6px; font-size: 12px; }
+    .prompt .names { justify-content: safe center; }
     pre { padding: 14px 16px; }
+    .stack pre { padding-inline: 8px 4px; font-size: 11px; }
+  }
+  /* Small phones give the first eye's place to the command. The smallest still slide it. */
+  @media (max-width: 380px) {
+    .eye { display: none; }
+    .stack .panel:not([hidden]) { grid-template-columns: minmax(0, 1fr) auto; }
+  }
+  @media (max-width: 350px) {
+    .stack pre { padding-right: 20px; mask-image: linear-gradient(to left, transparent, #000 20px); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .thumb, .sheets, .tick { transition: none; }
+    .thumb { transition: none; }
+    .stack :global(.copy.done) { animation: none; }
   }
 </style>

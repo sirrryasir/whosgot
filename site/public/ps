@@ -1,0 +1,4 @@
+# Installs whosgot on Windows. Run it with: irm https://whosgot.yaasir.dev/ps | iex
+# The installer stops if PowerShell does not allow scripts, so it runs in its own process that does.
+# The script setting of your computer stays as it is.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://whosgot.yaasir.dev/install.ps1 | iex"

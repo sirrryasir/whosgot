@@ -52,14 +52,13 @@ const ready = (page) => page.locator('.live').first().waitFor();
 const layout = () => {
   const box = (el) => el.getBoundingClientRect();
   const panel = document.querySelector('#install .panel:not([hidden])');
-  const range = document.createRange();
-  range.selectNodeContents(panel.querySelector('code'));
   const items = [...document.querySelectorAll('#wire > *')].map(box).filter((b) => b.width);
   const h1 = document.querySelector('#who');
   return {
     sideways: document.documentElement.scrollWidth - screen.width,
     lines: Math.round(box(h1).height / parseFloat(getComputedStyle(h1).lineHeight)),
-    copyGap: box(panel.querySelector('.copy')).left - Math.max(...[...range.getClientRects()].map((r) => r.right)),
+    commandHeight: box(panel).height,
+    cut: panel.querySelector('pre').scrollWidth - panel.querySelector('pre').clientWidth,
     commandBottom: box(panel).bottom,
     wireGap: Math.min(...items.slice(1).map((b, i) => b.left - items[i].right)),
     wireEdge: Math.min(items[0].left, innerWidth - items.at(-1).right),
@@ -79,7 +78,8 @@ for (const [width, height] of [[320, 640], [360, 740], [390, 844], [768, 1024], 
         const where = `${await tab.innerText()} ${JSON.stringify(is)}`;
         assert(is.sideways <= 0, `scrolls sideways: ${where}`);
         assert(is.lines <= 2, `headline too long: ${where}`);
-        assert(is.copyGap >= 8, `command touches copy: ${where}`);
+        assert(is.commandHeight <= 48, `command is not one line: ${where}`);
+        assert(is.cut <= 0 || width === 320, `command is cut off: ${where}`);
         assert(is.commandBottom <= height, `command below the first screen: ${where}`);
         assert(is.wireGap >= 4 && is.wireEdge >= 4, `wire is crowded: ${where}`);
         assert(is.airAboveOwl >= 40, `owl is crowded: ${where}`);
@@ -132,8 +132,8 @@ test('wire: a phone needs two taps', phone, async (page) => {
 test('install: copy gives the exact command', {}, async (page) => {
   await page.goto(site);
   for (const [tab, command] of [
-    ['macOS and Linux', 'curl -fsSL https://whosgot.yaasir.dev/install.sh | sh'],
-    ['Windows', 'powershell -ep bypass -c "irm https://whosgot.yaasir.dev/install.ps1 | iex"'],
+    ['macOS / Linux', 'curl -fsSL https://whosgot.yaasir.dev/sh | sh'],
+    ['Windows', 'irm https://whosgot.yaasir.dev/ps | iex'],
     ['Homebrew', 'brew install sirrryasir/tap/whosgot'],
   ]) {
     await page.locator('#install').getByRole('tab', { name: tab }).click();
@@ -142,6 +142,37 @@ test('install: copy gives the exact command', {}, async (page) => {
     await page.locator('#install .panel:not([hidden]) .copy.done').waitFor();
     assert.equal(await page.evaluate(() => window.copied), command);
   }
+});
+
+test('install: after a copy it says what to do, and the owl winks', {}, async (page) => {
+  await page.goto(site);
+  await ready(page);
+  await page.waitForTimeout(2500); // The owl looks around first.
+  assert(!(await page.locator('#install .next').isVisible()));
+  await page.locator('#install .panel:not([hidden]) .copy').click();
+  await page.locator('#install .next').waitFor();
+  await page.locator('.bird .owl[data-mood=wink]').waitFor();
+  await page.locator('.bird .owl[data-mood=awake]').waitFor();
+  await page.locator('#install .next').waitFor({ state: 'hidden' });
+  await page.locator('#install').getByRole('tab', { name: 'Windows' }).click();
+  await page.locator('#install .panel:not([hidden]) .copy').click();
+  await has(page.locator('#install .next'), 'PowerShell');
+  await page.locator('#install').getByRole('tab', { name: 'Nix' }).click();
+  assert(!(await page.locator('#install .next').isVisible()));
+});
+
+test('agents: pick one, copy its setup', {}, async (page) => {
+  await page.goto(site);
+  const box = page.locator('[data-agents]');
+  const copied = async () => {
+    await box.locator('.steps:not([hidden]) .copy').first().click();
+    await box.locator('.steps:not([hidden]) .copy.done').first().waitFor();
+    return page.evaluate(() => window.copied);
+  };
+  assert.equal(await copied(), 'claude mcp add whosgot -- whosgot mcp');
+  await box.getByRole('tab', { name: 'Claude Code' }).focus();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
+  assert.deepEqual(JSON.parse(await copied()), { mcpServers: { whosgot: { command: 'whosgot', args: ['mcp'] } } });
 });
 
 test('install: tabs move with arrow keys', {}, async (page) => {
@@ -259,6 +290,8 @@ test('every page: links work, nothing scrolls sideways', { ...phone, ...still },
     const reply = await page.goto(site + path);
     assert.equal(reply.status(), 200, path);
     assert((await page.evaluate(() => document.documentElement.scrollWidth - screen.width)) <= 0, `${path} scrolls sideways`);
+    const same = await page.evaluate(() => [...document.links].filter((a) => a.origin !== origin && a.target !== '_blank').map((a) => a.href));
+    assert.deepEqual(same, [], `${path} leaves the site in this tab`);
     const links = await page.evaluate(() => [...document.links].filter((a) => a.origin === origin).map((a) => a.pathname));
     for (const to of links) if (!todo.includes(to)) todo.push(to);
   }
@@ -266,7 +299,7 @@ test('every page: links work, nothing scrolls sideways', { ...phone, ...still },
 });
 
 // Several at a time, fewer over the internet.
-await Promise.all(Array.from({ length: local ? 6 : 3 }, async () => {
+await Promise.all(Array.from({ length: local ? 4 : 3 }, async () => {
   while (tests.length) await start(tests.shift());
 }));
 await browser.close();

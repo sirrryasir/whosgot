@@ -39,10 +39,10 @@ Every command, key and setting is explained in the [documentation](https://whosg
 
 ```sh
 # Linux and macOS: puts the binary in ~/.local/bin
-curl -fsSL https://whosgot.yaasir.dev/install.sh | sh
+curl -fsSL https://whosgot.yaasir.dev/sh | sh
 
 # Windows (PowerShell)
-powershell -ep bypass -c "irm https://whosgot.yaasir.dev/install.ps1 | iex"
+irm https://whosgot.yaasir.dev/ps | iex
 
 # Homebrew (macOS and Linux)
 brew install sirrryasir/tap/whosgot

@@ -13,6 +13,6 @@ npm run dev
 BROWSER=/path/to/chromium node e2e.mjs   # tests the running site on phone and desktop sizes
 ```
 
-`public/_redirects` gives the installers short addresses (`/install.sh`, `/install.ps1`). They forward to the newest GitHub release.
+`public/_redirects` gives the installers short addresses (`/sh`, `/install.sh`, `/install.ps1`). They forward to the newest GitHub release. `public/ps` is a small script that runs `/install.ps1` in a PowerShell process that allows scripts.
 
 On Linux, do not build from an NTFS disk. Astro uses module names with a colon, and NTFS reads those in its own way.

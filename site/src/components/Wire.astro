@@ -98,20 +98,20 @@ const right = [
     display: flex;
     justify-content: center;
     align-items: flex-end;
-    gap: clamp(10px, 1.6vw, 26px);
+    gap: clamp(10px, 1.4vw, 20px);
     padding-inline: 16px;
     border-bottom: 2px solid var(--fg);
   }
-  .bird { flex: none; width: clamp(104px, 11vw, 150px); margin: 0 clamp(4px, 1vw, 16px) -3px; }
+  .bird { flex: none; width: clamp(92px, 9vw, 112px); margin: 0 clamp(4px, 1vw, 16px) -3px; }
   .port {
     flex: none;
-    height: 48px;
-    padding: 0 14px;
+    height: 44px;
+    padding: 0 11px;
     border: 1.5px solid var(--fg);
     border-radius: var(--r) var(--r) 4px 4px;
     background: var(--bg);
     color: var(--fg);
-    font: 700 15px var(--mono);
+    font: 700 13px var(--mono);
     cursor: pointer;
     transform: rotate(var(--tilt));
     transform-origin: 50% 100%;
@@ -140,7 +140,7 @@ const right = [
   @media (max-width: 560px) {
     .wire { gap: 10px; padding-inline: 8px; }
     .bird { width: 92px; margin-inline: 0; }
-    .port { height: 48px; padding: 0 7px; font-size: 14px; }
+    .port { height: 44px; padding: 0 7px; font-size: 14px; }
   }
   @media (max-width: 350px) {
     .bird { width: 76px; }

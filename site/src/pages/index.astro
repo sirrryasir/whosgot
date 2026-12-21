@@ -1,10 +1,11 @@
 ---
-import { Icon } from '@astrojs/starlight/components';
 import '../styles/tokens.css';
 import Demo from '../components/Demo.astro';
 import Maker from '../components/Maker.astro';
 import Owl from '../components/Owl.astro';
 import Search from '../components/Search.astro';
+import Agents from '../components/Agents.astro';
+import Star from '../components/Star.astro';
 import Tabs from '../components/Tabs.astro';
 import ThemeToggle from '../components/ThemeToggle.astro';
 import Wire from '../components/Wire.astro';
@@ -20,8 +21,8 @@ const description = 'See which program has your port, which project it belongs t
 const wordmark = logoBlack.match(/<g.*<\/g>/s)[0].replaceAll('#0A0A0A', 'currentColor');
 
 const install = [
-  { name: 'macOS and Linux', os: 'unix', code: `curl -fsSL ${here}/install.sh | sh` },
-  { name: 'Windows', os: 'windows', code: `powershell -ep bypass -c "irm ${here}/install.ps1 | iex"` },
+  { name: 'macOS / Linux', os: 'unix', code: `curl -fsSL ${here}/sh | sh` },
+  { name: 'Windows', os: 'windows', code: `irm ${here}/ps | iex` },
   { name: 'Homebrew', code: 'brew install sirrryasir/tap/whosgot' },
   { name: 'Arch', code: 'yay -S whosgot-bin' },
   { name: 'Cargo', code: 'cargo install whosgot --locked' },
@@ -31,13 +32,6 @@ const output = [
   { name: 'whosgot 3212', code: who },
   { name: 'whosgot ls', code: ls },
   { name: 'whosgot stop 3210 --dry-run', code: plan },
-];
-const agents = [
-  { name: 'Claude Code', code: 'claude mcp add whosgot -- whosgot mcp' },
-  { name: 'Gemini CLI', code: 'gemini mcp add whosgot whosgot mcp' },
-  { name: 'Codex', code: 'whosgot mcp config codex' },
-  { name: 'Cursor', code: 'whosgot mcp config cursor' },
-  { name: 'VS Code', code: 'whosgot mcp config vscode' },
 ];
 const tools = [
   ['port_status', 'Who has this port?'],
@@ -87,7 +81,7 @@ const tools = [
         <a class="wide" href="/docs/commands/">Commands</a>
         <a class="wide" href="/docs/agents/">Coding agents</a>
         <Search />
-        <a class="icon" href={repo} aria-label="whosgot on GitHub"><Icon name="github" size="20px" /></a>
+        <Star />
         <ThemeToggle />
       </nav>
     </div></header>
@@ -141,7 +135,7 @@ const tools = [
           Agents guess ports and leave servers running. Give them whosgot as a local MCP server. All six tools only
           read, so an agent cannot stop anything with them.
         </p>
-        <Tabs label="Set up your coding agent" items={agents} prompt />
+        <Agents />
         <dl class="tools">
           {tools.map(([name, what]) => (<div><dt>{name}</dt><dd>{what}</dd></div>))}
         </dl>
@@ -164,7 +158,7 @@ const tools = [
           </div>
           <div>
             <dt>It is free and open source</dt>
-            <dd>The licence is MIT, and <a href={repo}>the code is on GitHub</a>.</dd>
+            <dd>The licence is MIT, and <a href={repo} target="_blank" rel="noopener">the code is on GitHub</a>.</dd>
           </div>
         </dl>
       </section>
@@ -174,9 +168,9 @@ const tools = [
       <nav aria-label="Footer">
         <a href="/docs/install/">Install guide</a>
         <a href="/docs/scripts/">Scripts and JSON</a>
-        <a href={`${repo}/releases`}>Releases</a>
-        <a href={`${repo}/blob/main/CHANGELOG.md`}>Changelog</a>
-        <a href={`${repo}/issues`}>Report a problem</a>
+        <a href={`${repo}/releases`} target="_blank" rel="noopener">Releases</a>
+        <a href={`${repo}/blob/main/CHANGELOG.md`} target="_blank" rel="noopener">Changelog</a>
+        <a href={`${repo}/issues`} target="_blank" rel="noopener">Report a problem</a>
       </nav>
       <p><Maker /></p>
       <div class="peek"><Owl /></div>
@@ -218,54 +212,54 @@ const tools = [
 
       *, *::before, *::after { box-sizing: border-box; }
       html { scroll-behavior: smooth; scroll-padding-top: 90px; -webkit-text-size-adjust: 100%; }
-      body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 var(--text); }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/1.6 var(--text); }
       ::selection { background: var(--fg); color: var(--bg); }
       :focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
       a { color: inherit; text-underline-offset: 4px; text-decoration-color: var(--soft); }
       a:hover { text-decoration-color: var(--fg); }
       img { display: block; max-width: 100%; height: auto; }
       h1, h2 { margin: 0; font-family: var(--head); font-weight: 700; text-wrap: balance; }
-      h1 { font-size: clamp(2rem, 4vw, 3rem); line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-      h2 { font-size: clamp(1.4rem, 2.2vw, 1.75rem); line-height: 1.15; letter-spacing: -0.025em; max-width: 22ch; }
+      h1 { font-size: clamp(1.75rem, 3.4vw, 2.5rem); line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+      h2 { font-size: clamp(1.2rem, 1.8vw, 1.375rem); line-height: 1.15; letter-spacing: -0.025em; max-width: 22ch; }
       code { font-family: var(--mono); font-size: 0.88em; }
-      .wrap { width: min(1120px, 100% - 48px); margin-inline: auto; }
+      .wrap { width: min(860px, 100% - 48px); margin-inline: auto; }
       .skip { position: absolute; left: -999px; }
       .skip:focus { left: 16px; top: 12px; z-index: 1; padding: 8px 14px; background: var(--fg); color: var(--bg); }
 
       header { position: sticky; top: 0; z-index: 1; background: var(--bg); }
-      .bar { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+      .bar { display: flex; align-items: center; justify-content: space-between; height: 56px; }
       .brand { display: flex; align-items: center; gap: 4px; }
-      .brand svg { width: auto; height: 23px; }
+      .brand svg { width: auto; height: 20px; }
       .word { display: block; overflow: visible; }
-      .bar nav { display: flex; align-items: center; gap: 28px; font-size: 14px; }
+      .bar nav { display: flex; align-items: center; gap: 22px; font-size: 13px; }
       .bar nav a { text-decoration: none; color: var(--soft); }
       .bar nav a:hover, .bar .icon:hover { color: var(--fg); }
       .bar .icon:hover { background: var(--raise); }
       .icon { display: grid; place-items: center; width: 40px; height: 40px; margin-inline: -10px; padding: 0; border: 0; border-radius: var(--r-small); background: none; color: var(--soft); cursor: pointer; }
 
-      section { padding-block: 112px; }
+      section { padding-block: 88px; }
       /* The first screen is the question and how to get it. The terminal has its own. */
       .hero {
         display: flex;
         flex-direction: column;
         justify-content: space-between;
         gap: 72px;
-        min-height: min(860px, 100svh - 64px);
+        min-height: min(720px, 100svh - 56px);
         padding-block: clamp(40px, 9svh, 104px) 72px;
       }
       .pitch { text-align: center; }
       .number { display: inline-block; }
-      .lead { min-height: 1.6em; margin: 14px 0 32px; font-size: 16px; color: var(--soft); }
+      .lead { text-wrap: balance; min-height: 1.6em; margin: 12px 0 28px; font-size: 15px; color: var(--soft); }
       /* Names and command without the outer box: one thing to read, one thing to copy. */
-      .hero .tabs { max-width: 690px; margin-inline: auto; border: 0; border-radius: 0; background: none; text-align: left; }
-      .hero .names { justify-content: center; border: 0; padding: 0 0 10px; }
+      .hero .tabs { max-width: 420px; margin-inline: auto; border: 0; border-radius: 0; background: none; text-align: left; }
+      .hero .names { justify-content: safe center; border: 0; padding: 0 0 12px; }
       .hero .thumb { background: var(--raise); }
-      .hero .stack { border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); }
+      .hero .stack { border: 1px solid var(--line); border-radius: 0 0 22px 22px; background: var(--raise); }
       .stage h2, .stage .body { margin-inline: auto; text-align: center; }
-      .stage .body { margin-bottom: 64px; }
+      .stage .body { margin-bottom: 40px; }
 
-      .body { max-width: 62ch; margin: 20px 0 40px; color: var(--soft); }
-      .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 64px; align-items: center; }
+      .body { max-width: 62ch; margin: 14px 0 32px; color: var(--soft); }
+      .split { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; }
       .split .body { margin-bottom: 20px; }
       .split ul { margin: 0 0 26px; padding-left: 1.1em; }
       .split li { margin: 10px 0; padding-left: 4px; }
@@ -273,31 +267,31 @@ const tools = [
       .shot img { border: 1px solid var(--line); border-radius: var(--r); }
 
       .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px 40px; margin: 36px 0 0; }
-      .tools dt { font: 400 13px var(--mono); }
-      .tools dd { margin: 4px 0 0; color: var(--soft); font-size: 14px; }
+      .tools dt { font: 400 12.5px var(--mono); }
+      .tools dd { margin: 4px 0 0; color: var(--soft); font-size: 13px; }
 
       .facts { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 40px 64px; }
       .facts dl { display: grid; gap: 28px; margin: 6px 0 0; }
-      .facts dt { font: 700 16px/1.3 var(--head); }
+      .facts dt { font: 700 14px/1.3 var(--head); }
       .facts dd { max-width: 60ch; margin: 4px 0 0; color: var(--soft); }
       .facts dd a { color: var(--fg); }
 
       footer { display: flex; align-items: flex-end; justify-content: space-between; gap: 48px; margin-top: 64px; overflow: clip; }
-      footer nav { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 14px; }
+      footer nav { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; }
       footer > * { padding-bottom: 40px; }
-      footer p { margin: 0 0 0 auto; color: var(--soft); font-size: 14px; white-space: nowrap; }
+      footer p { margin: 0 0 0 auto; color: var(--soft); font-size: 13px; white-space: nowrap; }
       footer nav a { color: var(--soft); text-decoration: none; }
       footer nav a:hover { color: var(--fg); }
-      .peek { flex: none; width: 160px; margin-bottom: -38px; padding: 0; }
+      .peek { flex: none; width: 120px; margin-bottom: -28px; padding: 0; }
 
       @media (max-width: 860px) {
         .wrap { width: calc(100% - 32px); }
         section { padding-block: 72px; }
         .wide { display: none; }
-        .bar { height: 64px; }
+        .bar { height: 56px; }
         .bar nav { gap: 22px; }
-        .hero { gap: 64px; min-height: min(720px, 100svh - 64px); padding-block: 48px 56px; }
-        .lead { min-height: 4.8em; margin: 14px 0 20px; font-size: 16px; }
+        .hero { gap: 64px; min-height: min(640px, 100svh - 56px); padding-block: 40px 56px; }
+        .lead { min-height: 4.8em; margin: 12px 0 20px; font-size: 14px; }
         .stage .body { margin-bottom: 40px; }
         .split, .facts { grid-template-columns: minmax(0, 1fr); gap: 32px; }
         .tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 24px; }
